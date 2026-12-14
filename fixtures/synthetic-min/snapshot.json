@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "fixture": {
+    "id": "synthetic-min",
+    "level": "L2",
+    "note": "独立构造的通用 8 脚器件与 4 脚接口夹具，不含任何真实工程、公司、型号或位号数据。"
+  },
+  "project": {
+    "id": "PRJ-SYNTH-001",
+    "name": "合成最小原理图",
+    "sheets": [
+      {
+        "id": "S1",
+        "name": "主图页",
+        "index": 1,
+        "component_refs": ["U1", "J1"]
+      }
+    ],
+    "components": [
+      {
+        "ref": "U1",
+        "kind": "ic",
+        "sheet_id": "S1",
+        "attributes": {
+          "mpn": "SYNTH-8P-A",
+          "mpn_mounted": "SYNTH-8P-B",
+          "package": "DIP-8"
+        },
+        "pins": [
+          {"number": "1", "name": "VDD", "functions": ["power"], "net": "N_VDD"},
+          {"number": "2", "name": "GND", "functions": ["ground"], "net": "N_GND"},
+          {"number": "3", "name": "TX", "functions": ["uart_tx"], "net": "N_LINK_A"},
+          {"number": "4", "name": "RX", "functions": ["uart_rx"], "net": "N_LINK_B"},
+          {"number": "5", "name": "IO1", "functions": ["gpio"], "net": null},
+          {"number": "6", "name": "IO2", "functions": ["gpio"], "net": null},
+          {"number": "7", "name": "IO3", "functions": ["gpio"], "net": null},
+          {"number": "8", "name": "NRST", "functions": ["reset"], "net": null}
+        ]
+      },
+      {
+        "ref": "J1",
+        "kind": "connector",
+        "sheet_id": "S1",
+        "attributes": {
+          "package": "HDR-4"
+        },
+        "pins": [
+          {"number": "1", "name": "P1", "functions": [], "net": "N_LINK_A"},
+          {"number": "2", "name": "P2", "functions": ["uart_tx"], "net": "N_LINK_B"},
+          {"number": "3", "name": "P3", "functions": ["ground"], "net": "N_GND"},
+          {"number": "4", "name": "P4", "functions": ["power"], "net": "N_VDD"}
+        ]
+      }
+    ],
+    "nets": [
+      {
+        "name": "N_VDD",
+        "endpoints": [
+          {"component": "U1", "pin": "1"},
+          {"component": "J1", "pin": "4"}
+        ]
+      },
+      {
+        "name": "N_GND",
+        "endpoints": [
+          {"component": "U1", "pin": "2"},
+          {"component": "J1", "pin": "3"}
+        ]
+      },
+      {
+        "name": "N_LINK_A",
+        "endpoints": [
+          {"component": "U1", "pin": "3"},
+          {"component": "J1", "pin": "1"}
+        ]
+      },
+      {
+        "name": "N_LINK_B",
+        "endpoints": [
+          {"component": "U1", "pin": "4"},
+          {"component": "J1", "pin": "2"}
+        ]
+      }
+    ],
+    "frozen_inputs": {
+      "frozen": false,
+      "mpn_authority": {},
+      "note": "K1 不接入外部手册与已冻结贴装清单，UART 方向判定未启用。"
+    }
+  }
+}

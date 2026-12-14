@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jlc-pinlens"
 version = "0.1.0"
-description = "只读语义审查工具骨架：检查芯片引脚复用与外围接口连接（当前未实现）"
+description = "只读语义审查工具：检查芯片引脚复用与外围接口连接（K1 离线最小闭环）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -19,6 +19,9 @@ classifiers = [
 ]
 dependencies = []
 
+[project.scripts]
+pinlens = "pinlens.cli.main:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
@@ -27,3 +30,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]

@@ -2,7 +2,7 @@
 
 # JLC_PINLens
 
-> **当前状态：K0 脚手架，尚未实现。** 本仓库目前只有文档与空包骨架，没有采集、连接提取、规则判定、报告或模型网关代码，不能作为审查工具使用。文中标注“计划”的内容均为待实现目标，不构成现有能力声明。
+> **当前状态：K1 离线最小闭环已实现。** 可以在无嘉立创客户端、无网络的环境里对 L2 合成快照执行 `pinlens review`，输出中文 Markdown 报告与「明确冲突 / 可疑连接 / 资料不足」三分类结论，测试全绿。尚未接入真实工程数据、嘉立创 EDA 客户端或任何模型，仍不能作为生产审查工具使用。
 
 ## 这是什么
 
@@ -27,7 +27,7 @@ JLC_PINLens 的应对方式：确定性程序负责事实与判定，模型只�
 | 可疑连接 | 疑似问题，但存在合理例外或证据不完整 | 规则命中但前提未确认，或资料本身存在歧义 |
 | 资料不足 | 无法判断，不得给出结论 | 缺少型号、手册版本、复用配置、对端定义等必要证据 |
 
-结论等级由规则引擎给出。模型不得新增结论、删除结论或改写结论等级；违反时整份模型输出被丢弃（见 [模型网关与运行记录](docs/模型网关与运行记录.md)）。
+结论等级由规则引擎给出。模型不得新增结论、删除结论或改写结论等级；违反时整份模型输出被丢弃（见 [模型网关与运行记录](docs/模型网关与运行记录.md)）。K1 未接入模型，报告全部由固定模板生成。
 
 ## 架构：Agent + 工具层
 
@@ -51,58 +51,86 @@ Agent 层（编排与解释）
 - **模型**：只做措辞。输入是已冻结的结论与脱敏证据，输出是文字表达，不产生新事实。
 - **证据闸门**：G-A 输入证据、G-B 连接证据、G-C 模型输出，任一道不通过则阻断并降级。
 
-详细职责与边界见 [架构与边界](docs/架构与边界.md)。
+K1 只实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子集；collector、netlist、evidence 闸门与 gateway 尚未实现。详细职责与边界见 [架构与边界](docs/架构与边界.md)。
 
-## 当前状态（事实）
+## K1 已实现（事实）
 
-- 仓库仅有文档、`pyproject.toml`、`.gitignore`、包骨架与测试占位。
-- `src/pinlens/__init__.py` 只有版本号，没有任何业务代码。
-- 没有采集器、连接提取、规则引擎、报告生成或模型网关实现。
-- 没有可运行测试；`tests/` 下只有占位说明。
-- 未在真实工程上验证，也未验证任何嘉立创 EDA 接口调用。
+- **数据契约**：`Project / Sheet / Component / Pin / Net / Rule / Verdict / Report`，含 `CHK`、`CLASS`、`EXIT_CODE` 枚举与 `schema_version`；每个对象携带 `Provenance` 与 `Completeness`。
+- **快照校验**：只接受 `schema_version=1.0`、`level=L2` 的 JSON 快照；缺字段、重复位号、悬空端点、引脚与网络不一致都会被拒绝。
+- **合成快照**：`fixtures/synthetic-min/snapshot.json`，自造通用 8 脚芯片与 4 脚接口，不含真实型号、公司或工程数据；内含一条型号属性不一致与一条 UART 资料不足链路。
+- **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
+- **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
+- **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`。
+- **测试**：36 个 pytest 用例覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，全部通过。
 
-## 计划范围（未实现）
+## 快速开始
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+
+# 生成报告：out/reports/synthetic-min.md，--fail-on none 时退出码恒为 0
+.venv/bin/pinlens review --snapshot fixtures/synthetic-min/snapshot.json --fail-on none
+
+# 运行测试
+.venv/bin/pytest -q
+```
+
+也可以使用等价的 `python -m pinlens ...`；只依赖标准库与 pytest，不需要网络、客户端或模型密钥。
+
+## CLI 与退出码
+
+| 参数 | 说明 |
+|---|---|
+| `--snapshot PATH` | 必填，L2 脱敏快照 JSON 路径 |
+| `--fail-on {none,insufficient,suspect,conflict}` | 结论达到该等级时返回非零，默认 `insufficient` |
+| `--out-dir DIR` | 输出根目录，报告写入 `<DIR>/reports/<fixture-id>.md`，默认 `out/` |
+
+退出码取本次运行中**最高**的结论等级；`--fail-on none` 或未达到阈值时返回 0。
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 通过，或未达到 `--fail-on` 阈值 |
+| 1 | 存在明确冲突 |
+| 2 | 最高等级为可疑连接 |
+| 3 | 最高等级为资料不足 |
+| 4 | 输入错误（文件不存在、JSON 非法、schema 校验失败等） |
+
+## K1 规则
+
+| 规则 | 已实现分支 | 本版不输出 |
+|---|---|---|
+| CHK-MPN | 缺型号 → 资料不足；缺比对基准 → 资料不足；属性不一致且无冻结清单 → 可疑连接；与已冻结清单不一致 → 明确冲突 | 真实贴装清单与手册比对 |
+| CHK-UART-DIR | 未连接、无对端、对端引脚功能缺失、对端未声明收发方向 → 资料不足 | 直连 / 交叉方向判定（需冻结对端定义与手册复用表） |
+
+约束：`CHK-UART-DIR` 只声明 `INSUFFICIENT`；`CHK-MPN` 输出 `CONFLICT` 时必须有 `frozen=True` 的证据，否则引擎抛出规则契约错误。合成夹具中的属性一律不具权威性，因此不会产生「明确冲突」。
+
+## 测试
+
+```bash
+.venv/bin/pytest -q
+```
+
+| 文件 | 覆盖内容 |
+|---|---|
+| `tests/test_contracts.py` | schema 校验、provenance / completeness、L0/L1 拒绝 |
+| `tests/test_rules_mpn.py` | SUSPECT、INSUFFICIENT、CONFLICT 需冻结出处 |
+| `tests/test_rules_uart.py` | 对端定义缺失、无对端、未连接、方向判定不外报 |
+| `tests/test_report.py` | 七节顺序、证据表、资料不足清单、可重放 |
+| `tests/test_cli.py` | 报告落盘、fail-on 与退出码、输入错误 |
+
+测试只使用 L2 合成夹具，模型调用不存在，不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
+
+## 尚未实现
 
 - 只读接入嘉立创 EDA 专业版，采集器件、引脚、网络与复用配置。
-- 建立器件 / 引脚 / 网络 / 复用功能四类数据模型，并提供可重复的连接提取。
-- 落地规则包契约，首批启用 CHK-MPN、CHK-UART-DIR、CHK-PIN-FUNC。
-- 三类结论与 G-A / G-B / G-C 三道证据闸门可复现。
-- 接入至少一家模型厂商，产出可复现运行记录。
-- 提供至少 3 个可运行测试（含正常与异常场景），并使用独立脱敏夹具。
+- 连接提取与 G-A / G-B / G-C 三道证据闸门。
+- CHK-PIN-FUNC（U1 四个 UART 相关引脚）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
+- UART 直连 / 交叉的方向判定。
+- 接入至少一家模型厂商并产出可复现运行记录。
+- pre-commit 脱敏拦截与双人复核自动化。
 
-上述范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。
-
-## 计划中的 5 个测试
-
-> U1 为占位位号，不对应任何真实工程；所有样例均为独立构造的脱敏夹具。
-
-| 编号 | 场景 | 类型 | 预期结果 |
-|---|---|---|---|
-| T1 | UART 直连，型号、手册与对端定义齐全 | 正常 | 不产生「明确冲突」；按规则给出通过或说明 |
-| T2 | UART 收发交叉，资料齐全 | 异常 | 产生「明确冲突」或规则定义的「可疑连接」，并附证据引用 |
-| T3 | 缺少对端引脚定义 | 资料缺失 | 输出「资料不足（INSUFFICIENT）」，不得升级为明确冲突 |
-| T4 | 非 U1 四个 UART 相关引脚触发 CHK-PIN-FUNC | 边界 | 该规则不触发，不产生误报 |
-| T5 | 含 L0/L1 数据进入公开产物或模型输入 | 合规异常 | 被闸门拦截并记为 blocked，原始数据不落盘、不出网 |
-
-测试只使用 L2 脱敏夹具，模型调用使用桩，不访问外网。当前这些测试均未实现，见 [tests/README.md](tests/README.md)。
-
-## 安装与运行（占位，当前不可用）
-
-计划中的安装方式（尚未验证）：
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-计划中的运行方式（尚未实现）：
-
-```bash
-python -m pinlens review --mode replay --input <脱敏夹具目录>
-```
-
-运行前置条件（计划）：嘉立创 EDA 专业版 ≥ V4.1.60，ONLINE 模式且客户端已启动。接口以 `lceda-pro doc api` 的查询结果为准，不凭记忆猜 API；先检查顶层 `ok`，再检查 `value` 内的业务结果。
+计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。
 
 ## 目录结构
 
@@ -119,25 +147,34 @@ python -m pinlens review --mode replay --input <脱敏夹具目录>
 │   ├── 模型网关与运行记录.md
 │   ├── 脱敏与合规.md
 │   └── 演示视频脚本.md
+├── fixtures/
+│   └── synthetic-min/snapshot.json   # L2 合成快照
 ├── src/pinlens/
+│   ├── contracts/                    # 数据模型、枚举、schema 校验
+│   ├── rules/                        # CHK-MPN、CHK-UART-DIR 与引擎
+│   ├── report/                       # 七节中文 Markdown 模板
+│   ├── cli/                          # pinlens review
+│   ├── review.py                     # 离线管线与退出码
 │   └── __init__.py
-├── tests/
-│   └── README.md
-├── private/    # 本地私有数据，不入库（预留）
-└── out/        # 运行产物，不入库（预留）
+├── tests/                            # pytest 用例与夹具说明
+├── private/                          # 本地私有数据，不入库（预留）
+└── out/                              # 运行产物，不入库（预留）
 ```
 
-## 模型接入说明
+## 模型接入说明（K1 未接入）
 
 - 首选 `openai_compatible` 协议，建议使用 DeepSeek 等服务商；至少一家厂商需提供可复现运行记录。
 - API Key 只从环境变量读取，不写入仓库、配置、日志或 `out/`。
 - 请求只发送 L2 脱敏后的结构化结论；模型输出需通过 schema 校验、结论集合比对与证据引用校验。
 - 运行状态分为 `ok`、`degraded`、`blocked`，格式与示例见 [模型网关与运行记录](docs/模型网关与运行记录.md)。
 
+当前代码中没有任何网络请求或模型调用路径；报告措辞全部由模板产生。
+
 ## 脱敏与合规
 
 - 数据分 L0 / L1 / L2 三级，**公开仓库与视频只允许 L2**。
 - `.eprj3`、`.eprj2`、网表导出、截图、BOM、丝印与内部编号一律不入库。
+- 夹具为独立构造的合成样例，schema 校验会拒绝非 L2 输入。
 - 提交前执行双人复核与 pre-commit 拦截（计划实现）。
 - 旧项目仓库与本仓库完全隔离，不复制其文档、历史或任何工程数据。
 - 详见 [脱敏与合规](docs/脱敏与合规.md)。
@@ -148,4 +185,4 @@ python -m pinlens review --mode replay --input <脱敏夹具目录>
 
 ## 免责声明
 
-当前版本是脚手架，不能替代人工评审，也不构成任何设计正确性的保证。使用任何未来版本前，请以器件手册与项目实际配置为准。
+当前版本只覆盖离线合成快照，不能替代人工评审，也不构成任何设计正确性的保证。使用任何未来版本前，请以器件手册与项目实际配置为准。

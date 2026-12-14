@@ -1,0 +1,46 @@
+# 本地私有数据（原始工程、网表、截图、BOM 等）
+private/
+
+# 运行产物与报告
+out/
+
+# 环境与密钥
+.env
+.env.*
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node（仅用于未来可能的文档工具链）
+node_modules/
+
+# EDA 工程与库文件，禁止入库
+*.eprj3
+*.eprj2
+*.epro
+*.elib
+*.enet
+*.enet2
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 日志与临时文件
+*.log
+*.tmp

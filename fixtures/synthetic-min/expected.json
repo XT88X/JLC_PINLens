@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "fixture_id": "synthetic-min",
+  "fixture_path": "fixtures/synthetic-min/snapshot.json",
+  "fixture_level": "L2",
+  "fixture_sha256": "c1801c550419740aec327031d932c73e74bdfa025023895f996405aa324bc371",
+  "input_digest": "sha256:31be9fdc12ffe16e7282eed1a7fe867fa806ff82c3a531284f73d6d9cf9f1d04",
+  "rule_pack": "rules-0.1.0",
+  "note": "本文件只描述 fixtures/synthetic-min 合成快照的期望结论；U1 / J1 / N_* 均为独立构造的通用占位对象，不含真实工程、公司、型号或位号数据。",
+  "expected_counts": {
+    "CONFLICT": 0,
+    "SUSPECT": 1,
+    "INSUFFICIENT": 1
+  },
+  "expected_exit_codes": {
+    "none": 0,
+    "insufficient": 2,
+    "suspect": 2,
+    "conflict": 0
+  },
+  "exit_code_note": "退出码取本次运行最高结论等级；本夹具最高为可疑连接，因此 --fail-on insufficient 与 suspect 均为 2，conflict 阈值为 0。",
+  "expected_rule_runs": [
+    {
+      "rule_id": "CHK-MPN",
+      "version": "0.1.0",
+      "enabled": true,
+      "verdict_count": 1
+    },
+    {
+      "rule_id": "CHK-UART-DIR",
+      "version": "0.1.0",
+      "enabled": true,
+      "verdict_count": 1
+    }
+  ],
+  "expected_report_sections": [
+    "## 1. 任务与范围",
+    "## 2. 结论摘要",
+    "## 3. 明确冲突",
+    "## 4. 可疑连接",
+    "## 5. 资料不足",
+    "## 6. 待确认问题",
+    "## 7. 执行环境与边界"
+  ],
+  "expected_verdicts": [
+    {
+      "verdict_id": "F-0001",
+      "rule_id": "CHK-MPN",
+      "class": "SUSPECT",
+      "subject": "U1",
+      "summary": "器件 U1 的型号属性与贴装型号属性不一致，且没有已冻结清单可裁定，判定为可疑连接。",
+      "decision": "D5 属性间型号不一致且无冻结清单",
+      "evidence_kinds": [
+        "attribute"
+      ],
+      "missing": [
+        "已冻结的贴装清单或手册出处"
+      ]
+    },
+    {
+      "verdict_id": "F-0002",
+      "rule_id": "CHK-UART-DIR",
+      "class": "INSUFFICIENT",
+      "subject": "U1.3",
+      "summary": "器件 U1 的 UART 引脚 3 经由网络 N_LINK_A 连接到对端，但对端收发方向资料不完整，无法判定连接是否正确。",
+      "decision": "U4/U5 对端方向资料缺失",
+      "evidence_kinds": [
+        "pin",
+        "net"
+      ],
+      "missing": [
+        "对端 J1.1 的引脚功能定义",
+        "手册 UART 复用表（已冻结）"
+      ]
+    }
+  ]
+}

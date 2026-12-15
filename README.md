@@ -240,6 +240,14 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 也可以使用等价的 `python -m pinlens ...`；只依赖标准库与 pytest，不需要网络、客户端或模型密钥。
 
+### 复现期望结论（K5）
+
+```bash
+bash scripts/reproduce.sh
+```
+
+脚本只使用仓库内的 L2 合成夹具与标准库，不联网、不调用模型、不连接嘉立创 EDA 客户端；它以相对路径复算 `out/reproduce/reports/synthetic-min.md` 与 `synthetic-min.verdicts.json`，并与 `fixtures/synthetic-min/expected.json` 逐项对照结论、计数、退出码、报告七节与夹具哈希，不一致时返回非 0。未创建 venv 时可用 `PYTHON=python3 bash scripts/reproduce.sh`。
+
 ## CLI 与退出码
 
 `review` 参数：
@@ -361,8 +369,12 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 │   ├── 模型网关与运行记录.md
 │   ├── 脱敏与合规.md
 │   └── 演示视频脚本.md
+├── scripts/
+│   └── reproduce.sh                  # K5 可复现脚本：复算并对照期望结论
 ├── fixtures/
-│   └── synthetic-min/snapshot.json   # L2 合成快照
+│   └── synthetic-min/
+│       ├── snapshot.json             # L2 合成快照
+│       └── expected.json             # 合成夹具的期望结论（黄金快照）
 ├── baselines/
 │   └── api/                          # API 基线，仅用户本机生成，仓库内为空
 ├── src/pinlens/

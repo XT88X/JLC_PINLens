@@ -1,8 +1,8 @@
 """K5 UART 三夹具：直连（正常）、交叉（异常）、对端定义缺失（资料不足）。
 
 本文件只使用 L2 合成夹具，不读取真实工程数据，不访问网络，不调用模型。
-CHK-UART-DIR 的方向判定尚未实现，交叉用例以 strict xfail 登记缺陷 K5-DEF-001；
-规则实现后该用例会变为 XPASS 并让测试变红，提示移除标记并更新文档。
+CHK-UART-DIR 的方向判定不在 v0.1 范围，交叉用例以 strict xfail 作为 post-v0.1 标记
+K5-DEF-001；规则实现后该用例会变为 XPASS 并让测试变红，提示移除标记并更新文档。
 """
 
 import json
@@ -126,7 +126,7 @@ def test_crossed_fixture_declares_same_direction_on_both_sides():
 
 @pytest.mark.xfail(
     strict=True,
-    reason="K5-DEF-001：CHK-UART-DIR 尚未实现方向判定，交叉夹具当前不产生任何结论",
+    reason="K5-DEF-001（post-v0.1）：CHK-UART-DIR 方向判定不在 v0.1 范围，交叉夹具当前不产生任何结论",
 )
 def test_crossed_fixture_must_report_two_conflicts():
     verdicts = _uart_verdicts("crossed")

@@ -3,7 +3,7 @@
   "fixture": {
     "id": "k5-uart-crossed",
     "level": "L2",
-    "note": "K5 UART 交叉（反接）夹具。来源：由 uart-direct.json 派生，网络与器件不变，仅交换 J1 两个引脚的功能定义，使 U1.TX 对 J1.TX、U1.RX 对 J1.RX。预期结论：异常（2 条明确冲突：U1.3 与 U1.4）。对应用例：K5-UART-05、K5-UART-06。frozen=true 仅表示夹具自身的合成基线，不代表任何真实手册、器件或工程资料。"
+    "note": "K5 UART 交叉（反接）夹具。来源：由 uart-direct.json 派生，网络与器件不变，仅交换 J1 两个引脚的功能定义，使 U1.TX 对 J1.TX、U1.RX 对 J1.RX。预期结论：异常（2 条明确冲突：U1.3 与 U1.4；post-v0.1，非 v0.1 验收门槛）。对应用例：K5-UART-05、K5-UART-06。frozen=true 仅表示夹具自身的合成基线，不代表任何真实手册、器件或工程资料。"
   },
   "project": {
     "id": "PRJ-SYNTH-K5-02",

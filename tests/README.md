@@ -1,6 +1,6 @@
 # 测试
 
-K1、K2、K4 与 K5 夹具已实现可运行测试，全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。K5 的 `CHK-UART-DIR` 方向判定尚未实现，交叉用例以 strict xfail 登记缺陷 K5-DEF-001。
+K1、K2、K4 与 K5 夹具已实现可运行测试，全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。K5 的 `CHK-UART-DIR` 方向判定按 v0.1 范围冻结留到 v0.1 之后；K5-DEF-001 为 post-v0.1 跟踪项，不阻塞 v0.1。v0.1 的 K5 只要求直连零误报、缺对端 `INSUFFICIENT`、可重放。
 
 ## 运行方式
 
@@ -25,7 +25,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `test_rules_uart.py` | 对端已声明收发方向 | 不产生结论（K1 不判定方向） |
 | `test_k5_uart_fixtures.py` | 三个 K5 夹具的 L2 契约、来源说明与变量隔离 | 夹具均自解释；仅 `J1` 功能定义不同 |
 | `test_k5_uart_fixtures.py` | UART 直连（正常） | 0 条 UART 结论，`--fail-on conflict` 退出码 0 |
-| `test_k5_uart_fixtures.py` | UART 交叉（异常） | 期望 2 条 `CONFLICT`；当前 strict xfail，缺陷 K5-DEF-001 |
+| `test_k5_uart_fixtures.py` | UART 交叉（异常，post-v0.1） | 期望 2 条 `CONFLICT`；strict xfail 作为 post-v0.1 标记，不作为 v0.1 门槛 |
 | `test_k5_uart_fixtures.py` | 对端定义缺失（资料不足） | 2 条 `INSUFFICIENT`，不升级，`--fail-on insufficient` 退出码 3 |
 | `test_k5_uart_fixtures.py` | 三个夹具重复执行 | 结论序列一致 |
 | `test_report.py` | 报告结构 | 七节齐全且顺序固定，含证据表与资料不足清单 |
@@ -52,27 +52,27 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | 文件 | 场景 | 预期结论 | 对应用例 |
 |---|---|---|---|
 | `uart-direct.json` | `U1.3 TX → J1.1 RX`、`U1.4 RX → J1.2 TX` | 正常：无 UART 结论 | K5-UART-03 / 04 / 11 |
-| `uart-crossed.json` | `U1.3 TX → J1.1 TX`、`U1.4 RX → J1.2 RX` | 异常：2 条明确冲突 | K5-UART-05 / 06（strict xfail） |
+| `uart-crossed.json` | `U1.3 TX → J1.1 TX`、`U1.4 RX → J1.2 RX` | 异常：2 条明确冲突（post-v0.1，非 v0.1 门槛） | K5-UART-05 / 06（strict xfail） |
 | `uart-peer-undefined.json` | `J1.1`、`J1.2` 未声明功能 | 资料不足：2 条 `INSUFFICIENT`，不升级 | K5-UART-07 / 08 / 09 / 12 |
 
 ```bash
 .venv/bin/pytest -q tests/test_k5_uart_fixtures.py
 ```
 
-当前 `CHK-UART-DIR` 只实现缺失资料分支，交叉样例不会产生结论。K5-UART-06 以 `xfail(strict=True)` 跟踪缺陷 **K5-DEF-001**；规则实现后该用例会变为 XPASS 并让测试失败，提示移除标记并更新本文、夹具说明与目标验收表。完整计划见 [docs/K5-测试计划.md](../docs/K5-测试计划.md)。
+v0.1 的 K5 门槛为直连零误报、缺对端 `INSUFFICIENT`、可重放，均由通过的用例覆盖。`CHK-UART-DIR` 方向判定不在 v0.1 实现范围；K5-UART-06 的 2 条 `CONFLICT` 期望属于 post-v0.1（K3 全量规则），保留 `xfail(strict=True)` 作为 post-v0.1 标记，不作为 v0.1 验收门槛。规则实现后该用例会变为 XPASS 并让测试失败，提示移除标记并更新本文、夹具说明与目标验收表。完整计划见 [docs/K5-测试计划.md](../docs/K5-测试计划.md)。
 
 ## fake 客户端
 
 `fake_lceda.py` 提供 `ScriptedClient` 与 `QueueRunner`，只返回预置的 `session list` / `invoke` / `doc api` 结果，并记录每条命令。测试中通过 `monkeypatch` 替换 `pinlens.capture.commands.build_client` 注入，因此不会启动任何真实进程，也不会读取真实工程。测试数据全部是通用合成对象（`U1` / `J1` / `N_*`），不对应任何真实工程。
 
-## 尚未实现的目标用例
+## 尚未实现 / post-v0.1 的目标用例
 
-与 [目标验收表](../docs/目标验收表.md) 对应、但 K1 尚未覆盖的场景：
+与 [目标验收表](../docs/目标验收表.md) 对应、尚未完成或属于 post-v0.1 的场景：
 
 | 编号 | 场景 | 缺失原因 |
 |---|---|---|
-| T1 | UART 直连且型号、手册、对端定义齐全 | 夹具与用例已就绪；方向判定未实现，直连当前只证明未误报 |
-| T2 | UART 收发交叉 | 夹具与红色用例已就绪；规则未实现，strict xfail 跟踪 K5-DEF-001 |
+| T1 | UART 直连且型号、手册、对端定义齐全 | v0.1 门槛：直连零误报已覆盖；方向判定不在 v0.1 范围 |
+| T2 | UART 收发交叉 | post-v0.1（K3 全量规则）；strict xfail 保留为标记，不作为 v0.1 门槛 |
 | T4 | 非目标引脚触发 CHK-PIN-FUNC | 该规则未实现 |
 | T5 | L0 / L1 数据触发闸门拦截 | 仅有 schema 拒绝非 L2，证据闸门未实现 |
 

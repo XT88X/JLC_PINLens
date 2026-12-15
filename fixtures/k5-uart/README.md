@@ -20,8 +20,8 @@
 
 ## 当前状态
 
-- 直连与对端定义缺失两类夹具的预期结论可以由现有规则产出。
-- 交叉夹具的“异常”分支尚未实现：`CHK-UART-DIR` 当前只声明 `INSUFFICIENT`，交叉样例不会产生任何结论。对应测试 `test_crossed_fixture_must_report_two_conflicts` 使用 `strict=True` 的 `xfail` 登记缺陷 **K5-DEF-001**；规则实现后该用例会变为 XPASS 并使测试失败，提示移除标记、更新本文件与验收表。
+- 直连与对端定义缺失两类夹具的预期结论可以由现有规则产出，构成 v0.1 的 K5 门槛。
+- 交叉夹具的“异常”分支属于 post-v0.1（K3 全量规则），不作为 v0.1 验收门槛：`CHK-UART-DIR` 当前只声明 `INSUFFICIENT`，交叉样例不会产生任何结论。对应测试 `test_crossed_fixture_must_report_two_conflicts` 使用 `strict=True` 的 `xfail` 保留为 post-v0.1 标记 **K5-DEF-001**；规则实现后该用例会变为 XPASS 并使测试失败，提示移除标记、更新本文件与验收表。
 - 详细测试计划见 [docs/K5-测试计划.md](../../docs/K5-测试计划.md)。
 
 ## 运行

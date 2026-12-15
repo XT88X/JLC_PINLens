@@ -1,10 +1,12 @@
-"""CLI 入口：``pinlens review`` 与 ``pinlens explain``。"""
+"""CLI 入口：``pinlens review``、``explain``、``doctor`` 与 ``capture``。"""
 
 import argparse
 import json
 import sys
 from pathlib import Path
 
+from ..capture.commands import DEFAULT_CAPTURE_DIR, run_capture, run_doctor
+from ..capture.errors import CaptureError
 from ..contracts.enums import CLASS, EXIT_CODE, FAIL_ON
 from ..contracts.snapshot import SchemaError
 from ..explain import ExplainError, explain_snapshot, write_verdicts_record
@@ -16,7 +18,7 @@ from ..review import resolve_exit_code, review_snapshot
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pinlens",
-        description="JLC_PINLens 只读语义审查（K1 离线闭环 + K4 模型网关离线骨架）",
+        description="JLC_PINLens 只读语义审查（K1 离线闭环 + K2 本地只读采集 + K4 模型网关离线骨架）",
     )
     subparsers = parser.add_subparsers(dest="command", metavar="命令")
 
@@ -87,6 +89,79 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="运行编号，如 run-001；缺省时按记录目录自动递增",
     )
+
+    doctor = subparsers.add_parser(
+        "doctor",
+        help="检查客户端、版本、会话与 API 基线",
+        description=(
+            "只读环境检查：确认 lceda-pro 可执行、版本 ≥ 4.1.60、会话可用。"
+            "远端沙箱无法运行客户端，请在本机 Windows 执行。"
+        ),
+    )
+    doctor.add_argument("--lceda-exe", default=None, metavar="PATH", help="lceda-pro 可执行文件路径")
+    doctor.add_argument("--timeout", type=float, default=None, metavar="SECONDS", help="单条命令超时秒数")
+    doctor.add_argument(
+        "--check-api",
+        action="store_true",
+        help="用当前 doc api 返回与 baselines/api/<version>.json 比对，不一致报 E-301",
+    )
+    doctor.add_argument(
+        "--record-baseline",
+        action="store_true",
+        help="用本机 doc api 生成 baselines/api/<version>.json（只含接口名与摘要）",
+    )
+    doctor.add_argument(
+        "--baseline-dir",
+        default="baselines/api",
+        metavar="DIR",
+        help="API 基线目录，默认 baselines/api",
+    )
+
+    capture = subparsers.add_parser(
+        "capture",
+        help="只读采集工程并输出 K1 L2 快照",
+        description=(
+            "通过 lceda-pro invoke --ext-uuid eda 只读采集工程、图页、器件、引脚与网表，"
+            "输出符合 K1 契约的 L2 快照。不修改设计文件；openProject 默认拒绝。"
+        ),
+    )
+    capture.add_argument("--project", required=True, metavar="UUID", help="工程 UUID（必填，不做名称模糊匹配）")
+    capture.add_argument(
+        "--sheet",
+        action="append",
+        default=[],
+        metavar="TOKEN",
+        help="图页 token，可重复；省略时采集 sheet.list 返回的全部图页",
+    )
+    capture.add_argument(
+        "--out-dir",
+        default=str(DEFAULT_CAPTURE_DIR),
+        metavar="DIR",
+        help=f"输出目录，默认 {DEFAULT_CAPTURE_DIR.as_posix()}",
+    )
+    capture.add_argument(
+        "--redaction",
+        choices=["L0", "L1", "L2"],
+        default="L2",
+        help="脱敏级别，默认 L2；只有 L2 能通过 K1 schema 并进入 review",
+    )
+    capture.add_argument("--dry-run", action="store_true", help="只打印命令骨架与采集计划，不执行任何客户端命令")
+    capture.add_argument(
+        "--allow-project-open",
+        action="store_true",
+        help="允许调用 openProject；必须同时提供 --project。可能导致客户端未保存变更丢失",
+    )
+    capture.add_argument(
+        "--project-file",
+        default=None,
+        metavar="PATH",
+        help="本地 .eprj3 路径，用于采集前后哈希比对；ONLINE 工程无本地文件时可省略",
+    )
+    capture.add_argument("--lceda-exe", default=None, metavar="PATH", help="lceda-pro 可执行文件路径")
+    capture.add_argument("--session", default=None, metavar="ID", help="多会话时指定 session id")
+    capture.add_argument("--timeout", type=float, default=None, metavar="SECONDS", help="单条命令超时秒数")
+    capture.add_argument("--audit-dir", default=None, metavar="DIR", help="审计目录，默认 <out-dir>/audit")
+    capture.add_argument("--run-id", default=None, metavar="ID", help="运行编号，默认按 UTC 时间生成")
     return parser
 
 
@@ -97,8 +172,28 @@ def main(argv: list[str] | None = None) -> int:
         return _review(args)
     if args.command == "explain":
         return _explain(args)
+    if args.command == "doctor":
+        return _doctor(args)
+    if args.command == "capture":
+        return _capture(args)
     parser.print_help()
     return int(EXIT_CODE.INPUT_ERROR)
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    try:
+        return run_doctor(args)
+    except CaptureError as error:
+        print(f"错误：{error.report()}", file=sys.stderr)
+        return int(error.exit_code)
+
+
+def _capture(args: argparse.Namespace) -> int:
+    try:
+        return run_capture(args)
+    except CaptureError as error:
+        print(f"错误：{error.report()}", file=sys.stderr)
+        return int(error.exit_code)
 
 
 def _review(args: argparse.Namespace) -> int:

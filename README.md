@@ -2,7 +2,7 @@
 
 # JLC_PINLens
 
-> **当前状态：K1 离线最小闭环 + K4 模型网关离线骨架已实现。** 可以在无嘉立创客户端、无网络的环境里对 L2 合成快照执行 `pinlens review`，输出中文 Markdown 报告与「明确冲突 / 可疑连接 / 资料不足」三分类结论；`pinlens explain` 可在 mock 模式下跑通，`--no-model` 与默认模式的结论集合完全一致，C1 / C2 / C3 三闸与运行记录有测试覆盖。尚未接入真实工程数据、嘉立创 EDA 客户端或真实厂商模型，仍不能作为生产审查工具使用。
+> **当前状态：K1 离线最小闭环 + K2 本地只读采集适配器 + K4 模型网关离线骨架已实现。** 可以在无嘉立创客户端、无网络的环境里对 L2 合成快照执行 `pinlens review`，输出中文 Markdown 报告与「明确冲突 / 可疑连接 / 资料不足」三分类结论；K2 新增 `pinlens doctor` 与 `pinlens capture`，通过嘉立创 EDA 专业版 CLI 只读采集工程并输出符合 K1 契约的 L2 快照。**采集必须在用户本机 Windows 执行**：远端沙箱不运行客户端，仓库内不含真实工程、真实 API 基线或真实快照，K2 尚未在真实工程上验证；`pinlens explain` 可在 mock 模式下跑通，`--no-model` 与默认模式的结论集合完全一致。仍不能作为生产审查工具使用。
 
 ## 这是什么
 
@@ -51,7 +51,7 @@ Agent 层（编排与解释）
 - **模型**：只做措辞。输入是已冻结的结论与脱敏证据，输出是文字表达，不产生新事实。
 - **证据闸门**：G-A 输入证据、G-B 连接证据、G-C 模型输出，任一道不通过则阻断并降级。
 
-K1 只实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子集；collector、netlist、evidence 闸门与 gateway 尚未实现。详细职责与边界见 [架构与边界](docs/架构与边界.md)。
+K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子集；K2 实现了本地只读 `collector`（`doctor` / `capture`）；netlist、evidence 闸门与 gateway 尚未实现。详细职责与边界见 [架构与边界](docs/架构与边界.md)。
 
 ## K1 已实现（事实）
 
@@ -61,7 +61,7 @@ K1 只实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线�
 - **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
 - **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
-- **测试**：69 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照。
+- **测试**：152 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 83 个覆盖信封双层校验、只读守卫、版本闸、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
 
 ## K4 已实现：模型网关离线骨架
 
@@ -119,6 +119,97 @@ PINLENS_MODEL_PROVIDER=mock \
 
 **mock 记录不能替代真实厂商记录。** 仓库内的三类记录用于验证契约与闸门，其中 `run-001` 明确标注 `mock`；按参赛要求提交的真实厂商可复现记录需由用户在本机配置自己的 Key 后生成，不得把 Key 写入仓库、日志或运行记录。
 
+## K2 已实现：本地只读采集适配器
+
+`pinlens doctor` 与 `pinlens capture` 通过嘉立创 EDA 专业版 CLI 只读采集工程、图页、器件、引脚与网表，输出符合 K1 契约的 L2 快照。**采集必须在用户本机执行**：远端沙箱与 CI 不运行客户端，仓库内没有真实工程、真实 API 基线或真实快照。
+
+### 只读约束
+
+| 约束 | 实现 |
+|---|---|
+| 写入类 API | 不注册、不执行；API 名称命中写入动词或脚本出现写入调用即 E-401（退出码 6） |
+| `openProject` | 默认拒绝；必须显式 `--project <UUID>` 且加 `--allow-project-open`，否则 E-404 |
+| 前后哈希 | 提供 `--project-file` 时对文件做 SHA-256 前后比对，不一致退出码 6（E-403） |
+| 审计 | 每次 API 调用写一行 JSONL，只含命令、返回码、摘要值与状态，不含原始返回 |
+| 接口来源 | 接口名从本机 `doc api` 实际返回解析，不凭记忆写死；解析不到报 E-303 |
+
+### 环境要求
+
+- Windows 10/11，PowerShell 5.1 或 7。
+- 嘉立创 EDA 专业版 ≥ V4.1.60（实测 4.1.123 / 4.1.126），ONLINE 模式且客户端已启动。
+- `lceda-pro` 在 PATH 中，或用 `--lceda-exe` / 环境变量 `PINLENS_LCEDA_EXE` 指定完整路径。
+- Python ≥ 3.11。
+
+### 本地运行步骤（Windows PowerShell）
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+# 1. 环境检查：客户端、版本、会话
+pinlens doctor
+
+# 2. 记录本机 API 基线（只含接口名与摘要，不含工程数据）
+pinlens doctor --record-baseline
+
+# 3. 与基线比对；接口漂移报 E-301（退出码 8）
+pinlens doctor --check-api
+
+# 4. 先看命令骨架与接口候选，不执行任何客户端命令
+pinlens capture --project <工程UUID> --dry-run
+
+# 5. 只读采集，输出 L2 快照、采集摘要与审计
+pinlens capture --project <工程UUID> --sheet <图页token> --out-dir out\capture `
+  --redaction L2 --project-file <本地工程文件>
+```
+
+说明：
+
+- `--sheet` 可重复；省略时采集 `sheet.list` 返回的全部图页。
+- `--project` 必须是显式 UUID，工具不做名称模糊匹配。
+- 未提供 `--project-file` 时前后哈希不可比，审计记录 `hash_check=unavailable`，需要人工确认工程未被修改。
+- 命令骨架中 `invoke` 的载荷参数默认 `--script`，请用 `lceda-pro invoke --help` 核对；可用 `PINLENS_LCEDA_INVOKE_BODY_FLAG` 覆盖，用 `PINLENS_LCEDA_SESSION_FLAG` 覆盖会话参数名。
+- `openProject` 可能丢失客户端未保存的变更：确需打开时先保存或改用工程副本。
+- 仓库内**没有预置 API 基线**：`baselines/api/<version>.json` 只能由用户在本机生成，请勿手工编辑或伪造。
+
+客户端相关的可选环境变量（只写变量名）：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `PINLENS_LCEDA_EXE` | `lceda-pro` | 客户端可执行文件路径 |
+| `PINLENS_LCEDA_INVOKE_BODY_FLAG` | `--script` | `invoke` 传入 JS 的参数名 |
+| `PINLENS_LCEDA_SESSION_FLAG` | `--session` | `invoke` 指定会话的参数名 |
+| `PINLENS_LCEDA_TIMEOUT` | `60` | 单条命令超时秒数 |
+| `PINLENS_LCEDA_ENCODING` | `utf-8` | 输出解码；Windows 控制台异常时可改 `gbk` |
+
+### 输出与回传物
+
+| 文件 | 内容 | 是否可回传 |
+|---|---|---|
+| `out/capture/<id>.snapshot.json` | L2 快照，可直接用于 `pinlens review` | 可（仅 L2） |
+| `out/capture/<id>.capture.json` | 采集摘要：解析到的接口、状态、计数与缺口 | 可 |
+| `out/capture/audit/<run-id>.jsonl` | API 调用审计（已脱敏） | 可 |
+| `baselines/api/<version>.json` | 本机 API 清单（只含接口名与摘要） | 可 |
+| `doctor` 控制台输出 | 客户端、版本、会话与基线结论 | 可（不含账号） |
+
+禁止回传：`.eprj3`、网表导出、原理图截图、BOM、丝印、账号与密钥、绝对路径。`out/` 与 `private/` 已由 `.gitignore` 覆盖。
+
+### 失败即终止（不静默降级）
+
+| 情况 | 错误码 | 退出码 |
+|---|---|---|
+| 未安装 / 未启动客户端 | E-101、E-102 | 5 |
+| 版本低于 4.1.60 或无法识别 | E-103 | 5 |
+| 无会话、多会话未指定、非 ONLINE | E-104 | 5 |
+| 输出非 JSON、`ok=false`、`value` 业务失败、空数组、结构不符 | E-201 ~ E-205 | 7 |
+| 写入类调用、脱敏泄漏、工程哈希变化 | E-401 ~ E-403 | 6 |
+| 未显式允许 `openProject` | E-404 | 6 |
+| 无法解析接口名 | E-303 | 8 |
+| API 基线缺失或与当前客户端不一致 | E-301、E-302 | 8 |
+| 归一化结果不满足 K1 契约 | E-501 | 7 |
+
+
 ## 快速开始
 
 ```bash
@@ -157,13 +248,42 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 `review` 退出码取本次运行中**最高**的结论等级；`--fail-on none` 或未达到阈值时返回 0。`explain` 在 `ok` / `degraded` 时返回 0，输入错误或被 C1 / C2 阻断时返回 4。
 
+`doctor` 参数（只检查环境，不读工程内容）：
+
+| 参数 | 说明 |
+|---|---|
+| `--check-api` | 用当前 `doc api` 与实际基线比对，不一致报 E-301 |
+| `--record-baseline` | 用本机 `doc api` 生成 `baselines/api/<version>.json` |
+| `--baseline-dir DIR` | 基线目录，默认 `baselines/api` |
+| `--lceda-exe PATH` | 客户端可执行文件路径 |
+| `--timeout SECONDS` | 单条命令超时，默认 60 |
+
+`capture` 参数（只读采集）：
+
+| 参数 | 说明 |
+|---|---|
+| `--project UUID` | 必填，工程 UUID；不做名称模糊匹配 |
+| `--sheet TOKEN` | 图页 token，可重复；省略时采集全部图页 |
+| `--out-dir DIR` | 输出目录，默认 `out/capture` |
+| `--redaction {L0,L1,L2}` | 脱敏级别，默认 `L2`；只有 L2 能通过 schema 并进入 review |
+| `--dry-run` | 只打印命令骨架与采集计划，不执行任何客户端命令 |
+| `--allow-project-open` | 允许 `openProject`；必须同时提供 `--project`，可能丢失未保存变更 |
+| `--project-file PATH` | 本地工程文件，用于采集前后哈希比对 |
+| `--session ID` | 多会话时指定 session id |
+| `--audit-dir DIR` | 审计目录，默认 `<out-dir>/audit` |
+| `--lceda-exe PATH` / `--timeout SECONDS` / `--run-id ID` | 客户端路径、超时与运行编号 |
+
 | 退出码 | 含义 |
 |---|---|
-| 0 | 通过，或未达到 `--fail-on` 阈值；`explain` 正常完成 |
+| 0 | 通过，或未达到 `--fail-on` 阈值；`explain`、`doctor`、`capture` 正常完成 |
 | 1 | 存在明确冲突 |
 | 2 | 最高等级为可疑连接 |
 | 3 | 最高等级为资料不足 |
 | 4 | 输入错误（文件不存在、JSON 非法、schema 校验失败等）或运行被阻断 |
+| 5 | 采集环境不可用：客户端未安装/未启动、版本过低、无会话、多会话未指定、非 ONLINE |
+| 6 | 只读守卫失败：写入类调用被拒、脱敏泄漏、工程哈希变化、未允许 `openProject` |
+| 7 | 采集契约失败：非 JSON、`ok=false`、`value` 业务失败、空数组、结构不符、归一化不合契约 |
+| 8 | API 基线失败：基线缺失或不一致、接口名无法解析 |
 
 ## K1 规则
 
@@ -191,19 +311,25 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `tests/test_model_gateway.py` | mock 正常、C1 / C2 拦截、degraded、响应契约与引用子集校验 |
 | `tests/test_model_records.py` | C3 JSONL 字段、ok / degraded / blocked 记录、Key 不落盘 |
 | `tests/test_explain_cli.py` | `verdicts.json` 输出、`--no-model` 对照、blocked 退出码 |
+| `tests/test_capture_envelope.py` | 顶层 `ok=false`、`value` 业务失败、空数组、非 JSON、结构不符、日志混排 |
+| `tests/test_capture_client.py` | 三条命令的 argv、可执行文件缺失、非零退出、超时、会话解析 |
+| `tests/test_capture_guard.py` | 白名单、写入拒绝、`openProject`、前后哈希、审计脱敏 |
+| `tests/test_capture_version.py` | 版本闸、`doc api` 形态、基线记录/加载/比对、E-301 / E-302 |
+| `tests/test_capture_collect.py` | 接口解析、空数组、网表反推、归一化、L2 脱敏与泄漏自检、K1 契约 |
+| `tests/test_capture_cli.py` | `doctor` / `capture` 成功与失败、`--dry-run`、退出码 5/6/7/8、输出物 |
 
-测试只使用 L2 合成夹具，模型调用只使用 mock 或注入 provider，不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
+测试只使用 L2 合成夹具与命令级 fake（`tests/fake_lceda.py`），不调用真实客户端、不读取真实工程、不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
 
 ## 尚未实现
 
-- 只读接入嘉立创 EDA 专业版，采集器件、引脚、网络与复用配置。
+- 在真实工程上验证 K2 采集：接口调用参数、`doc api` 返回结构与 `session list` 字段需用户在本机核对；仓库内没有真实基线。
 - 连接提取与 G-A / G-B / G-C 三道证据闸门。
 - CHK-PIN-FUNC（U1 四个 UART 相关引脚）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
 - UART 直连 / 交叉的方向判定。
 - 接入真实厂商并产出可复现运行记录：K4 只提供离线骨架与 mock / degraded / blocked 记录，真实记录需用户本地使用自己的 Key 生成。
 - pre-commit 脱敏拦截与双人复核自动化。
 
-计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。
+计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。K2 的 G2「只读接入」验收条目仍需用户在本地执行两次采集并提交前后哈希对照表后才能勾选。
 
 ## 目录结构
 
@@ -222,17 +348,20 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 │   └── 演示视频脚本.md
 ├── fixtures/
 │   └── synthetic-min/snapshot.json   # L2 合成快照
+├── baselines/
+│   └── api/                          # API 基线，仅用户本机生成，仓库内为空
 ├── src/pinlens/
 │   ├── contracts/                    # 数据模型、枚举、schema 校验
 │   ├── rules/                        # CHK-MPN、CHK-UART-DIR 与引擎
 │   ├── report/                       # 七节中文 Markdown 模板
 │   ├── model/                        # K4 网关、C1/C2/C3、mock 与兼容 provider
-│   ├── cli/                          # pinlens review / explain
+│   ├── capture/                      # K2 只读采集：客户端、信封、守卫、版本、采集、归一化、脱敏
+│   ├── cli/                          # pinlens review / explain / doctor / capture
 │   ├── review.py                     # 离线审查管线与退出码
 │   ├── explain.py                    # explain 编排与 verdicts.json
 │   └── __init__.py
 ├── records/model-runs/               # ok / degraded / blocked 脱敏运行记录
-├── tests/                            # pytest 用例与夹具说明
+├── tests/                            # pytest 用例、fake 客户端与夹具说明
 ├── private/                          # 本地私有数据，不入库（预留）
 └── out/                              # 运行产物，不入库（预留）
 ```

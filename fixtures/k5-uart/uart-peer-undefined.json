@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "fixture": {
+    "id": "k5-uart-peer-undefined",
+    "level": "L2",
+    "note": "K5 UART 对端定义缺失夹具。来源：由 uart-direct.json 派生，网络与器件不变，仅把 J1 两个 UART 相关引脚的功能定义清空。预期结论：资料不足（2 条 INSUFFICIENT：U1.3 与 U1.4），不得升级为明确冲突或可疑连接。对应用例：K5-UART-07、K5-UART-08、K5-UART-09、K5-UART-12。frozen=true 仅表示夹具自身的合成基线，不代表任何真实手册、器件或工程资料。"
+  },
+  "project": {
+    "id": "PRJ-SYNTH-K5-03",
+    "name": "合成 UART 对端定义缺失夹具",
+    "sheets": [
+      {
+        "id": "S1",
+        "name": "主图页",
+        "index": 1,
+        "component_refs": ["U1", "J1"]
+      }
+    ],
+    "components": [
+      {
+        "ref": "U1",
+        "kind": "ic",
+        "sheet_id": "S1",
+        "attributes": {
+          "mpn": "SYNTH-8P-A",
+          "mpn_mounted": "SYNTH-8P-A",
+          "package": "DIP-8"
+        },
+        "pins": [
+          {"number": "1", "name": "VDD", "functions": ["power"], "net": "N_VDD"},
+          {"number": "2", "name": "GND", "functions": ["ground"], "net": "N_GND"},
+          {"number": "3", "name": "TX", "functions": ["uart_tx"], "net": "N_LINK_A"},
+          {"number": "4", "name": "RX", "functions": ["uart_rx"], "net": "N_LINK_B"},
+          {"number": "5", "name": "IO1", "functions": ["gpio"], "net": null},
+          {"number": "6", "name": "IO2", "functions": ["gpio"], "net": null},
+          {"number": "7", "name": "IO3", "functions": ["gpio"], "net": null},
+          {"number": "8", "name": "NRST", "functions": ["reset"], "net": null}
+        ]
+      },
+      {
+        "ref": "J1",
+        "kind": "connector",
+        "sheet_id": "S1",
+        "attributes": {
+          "package": "HDR-4"
+        },
+        "pins": [
+          {"number": "1", "name": "P1", "functions": [], "net": "N_LINK_A"},
+          {"number": "2", "name": "P2", "functions": [], "net": "N_LINK_B"},
+          {"number": "3", "name": "P3", "functions": ["ground"], "net": "N_GND"},
+          {"number": "4", "name": "P4", "functions": ["power"], "net": "N_VDD"}
+        ]
+      }
+    ],
+    "nets": [
+      {
+        "name": "N_VDD",
+        "endpoints": [
+          {"component": "U1", "pin": "1"},
+          {"component": "J1", "pin": "4"}
+        ]
+      },
+      {
+        "name": "N_GND",
+        "endpoints": [
+          {"component": "U1", "pin": "2"},
+          {"component": "J1", "pin": "3"}
+        ]
+      },
+      {
+        "name": "N_LINK_A",
+        "endpoints": [
+          {"component": "U1", "pin": "3"},
+          {"component": "J1", "pin": "1"}
+        ]
+      },
+      {
+        "name": "N_LINK_B",
+        "endpoints": [
+          {"component": "U1", "pin": "4"},
+          {"component": "J1", "pin": "2"}
+        ]
+      }
+    ],
+    "frozen_inputs": {
+      "frozen": true,
+      "mpn_authority": {},
+      "note": "K5 合成基线：UART 对端方向定义缺失，因此方向判定只能落到资料不足；不代表任何真实器件手册或工程资料。"
+    }
+  }
+}

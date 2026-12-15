@@ -1,6 +1,6 @@
 # 测试
 
-K1 已实现可运行测试，全部只使用 L2 合成夹具，不读取 `private/`，不访问外网，不存在模型调用。
+K1 与 K4 已实现可运行测试，全部只使用 L2 合成夹具，不读取 `private/`，不访问外网；模型调用只使用 mock 或注入 provider。
 
 ## 运行方式
 
@@ -29,6 +29,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `test_cli.py` | 仅有资料不足 | 退出码 3 |
 | `test_cli.py` | 存在明确冲突 | 退出码 1，证据标记权威冻结 |
 | `test_cli.py` | 文件不存在、JSON 非法、缺子命令 | 退出码 4 |
+| `test_model_payload.py` | C1 payload 白名单 | 合法字段通过；额外字段、未知等级、重复编号被拒 |
+| `test_model_gateway.py` | mock 正常、C1 / C2 拦截、degraded | 阻断时不调用 provider；响应含额外字段或引用越界时降级 |
+| `test_model_records.py` | C3 JSONL、ok / degraded / blocked | 字段完整；Key 不落盘；blocked 的 output_digest 为空 |
+| `test_explain_cli.py` | `verdicts.json`、`--no-model` 对照、blocked | 结论集合一致；blocked 返回 4 且不生成解释输出 |
 
 ## 尚未实现的目标用例
 

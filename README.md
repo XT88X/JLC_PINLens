@@ -2,7 +2,7 @@
 
 # JLC_PINLens
 
-> **当前状态：K1 离线最小闭环已实现。** 可以在无嘉立创客户端、无网络的环境里对 L2 合成快照执行 `pinlens review`，输出中文 Markdown 报告与「明确冲突 / 可疑连接 / 资料不足」三分类结论，测试全绿。尚未接入真实工程数据、嘉立创 EDA 客户端或任何模型，仍不能作为生产审查工具使用。
+> **当前状态：K1 离线最小闭环 + K4 模型网关离线骨架已实现。** 可以在无嘉立创客户端、无网络的环境里对 L2 合成快照执行 `pinlens review`，输出中文 Markdown 报告与「明确冲突 / 可疑连接 / 资料不足」三分类结论；`pinlens explain` 可在 mock 模式下跑通，`--no-model` 与默认模式的结论集合完全一致，C1 / C2 / C3 三闸与运行记录有测试覆盖。尚未接入真实工程数据、嘉立创 EDA 客户端或真实厂商模型，仍不能作为生产审查工具使用。
 
 ## 这是什么
 
@@ -60,8 +60,64 @@ K1 只实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线�
 - **合成快照**：`fixtures/synthetic-min/snapshot.json`，自造通用 8 脚芯片与 4 脚接口，不含真实型号、公司或工程数据；内含一条型号属性不一致与一条 UART 资料不足链路。
 - **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
-- **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`。
-- **测试**：36 个 pytest 用例覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，全部通过。
+- **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
+- **测试**：69 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照。
+
+## K4 已实现：模型网关离线骨架
+
+模型只改写规则引擎已经判定好的结论措辞，不参与电气判断。请求只允许携带规则 ID、结论等级、决策行号、证据类型与缺失资料说明；响应只允许 `{text, cited_verdict_ids}`，且 `cited_verdict_ids` 必须是输入 `verdict_id` 的子集。模型不能输出或修改 `class`、证据或规则，违反时整份输出被丢弃并回退模板措辞。
+
+三道闸的 K4 口径：
+
+| 闸 | 名称 | 实现 | 失败处理 |
+|---|---|---|---|
+| C1 | payload 白名单 | [payload_builder.py](src/pinlens/model/payload_builder.py) 只构造白名单字段，不发送位号、网络名、型号原文或路径 | 阻断，不发送请求，记录 `blocked` |
+| C2 | 外发过滤 | [outbound_filter.py](src/pinlens/model/outbound_filter.py) 用正则拦截绝对路径、密钥模式、工程文件扩展名、邮箱等 | 阻断，不发送请求，记录 `blocked` |
+| C3 | 审计记录 | [records.py](src/pinlens/model/records.py) 每次运行写一行 JSONL，记录闸门结果与摘要 | 记录缺失即视为实现缺陷 |
+
+### 环境变量（只写变量名，不含任何 Key）
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `PINLENS_MODEL_PROVIDER` | 否 | `mock`、`openai_compatible` 或 `none`；缺省时按配置自动选择 |
+| `PINLENS_MODEL_BASE_URL` | `openai_compatible` 必填 | 兼容接口基础地址 |
+| `PINLENS_MODEL_NAME` | `openai_compatible` 必填 | 模型名称 |
+| `PINLENS_MODEL_API_KEY` | `openai_compatible` 必填 | 访问密钥，只从环境变量读取 |
+| `PINLENS_MODEL_TIMEOUT` | 否 | 超时秒数，默认 30 |
+
+未配置模型或缺少 Key 时，`explain` 自动降级为模板措辞并记录 `degraded`，审查结论不变。
+
+### mock 与 --no-model
+
+```bash
+# mock 模式：离线、确定性，不联网；记录明确标注 mock
+PINLENS_MODEL_PROVIDER=mock \
+  .venv/bin/pinlens explain --snapshot fixtures/synthetic-min/snapshot.json \
+  --record-dir records/model-runs --run-id run-001
+
+# 纯模板：不调用模型，只用于对照结论集合
+.venv/bin/pinlens explain --snapshot fixtures/synthetic-min/snapshot.json --no-model
+
+# 重放 review 生成的结论记录
+.venv/bin/pinlens explain --snapshot fixtures/synthetic-min/snapshot.json \
+  --from-record out/reports/synthetic-min.verdicts.json
+```
+
+默认模式与 `--no-model` 共用同一份规则结论，`conclusions` 逐项一致；区别只在措辞来源（`model` / `template`）。
+
+### 运行记录
+
+`records/model-runs/` 保存三类脱敏记录：
+
+| 文件 | 状态 | 生成方式 |
+|---|---|---|
+| `run-001.jsonl` | `ok` | mock provider，C1 / C2 通过 |
+| `run-002.jsonl` | `degraded` | `openai_compatible` 未配置 Key，回退模板措辞 |
+| `run-003.jsonl` | `blocked` | 请求命中 C2 正则，未发送模型请求 |
+
+记录只含运行编号、provider、脱敏 endpoint、输入摘要、闸门结果、结论计数与输出摘要，不含位号、网络名、型号原文、工程路径或密钥值。
+
+**mock 记录不能替代真实厂商记录。** 仓库内的三类记录用于验证契约与闸门，其中 `run-001` 明确标注 `mock`；按参赛要求提交的真实厂商可复现记录需由用户在本机配置自己的 Key 后生成，不得把 Key 写入仓库、日志或运行记录。
 
 ## 快速开始
 
@@ -80,21 +136,34 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ## CLI 与退出码
 
+`review` 参数：
+
 | 参数 | 说明 |
 |---|---|
 | `--snapshot PATH` | 必填，L2 脱敏快照 JSON 路径 |
 | `--fail-on {none,insufficient,suspect,conflict}` | 结论达到该等级时返回非零，默认 `insufficient` |
-| `--out-dir DIR` | 输出根目录，报告写入 `<DIR>/reports/<fixture-id>.md`，默认 `out/` |
+| `--out-dir DIR` | 输出根目录，报告写入 `<DIR>/reports/<fixture-id>.md` 与 `<fixture-id>.verdicts.json`，默认 `out/` |
 
-退出码取本次运行中**最高**的结论等级；`--fail-on none` 或未达到阈值时返回 0。
+`explain` 参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--snapshot PATH` | 必填，L2 脱敏快照 JSON 路径 |
+| `--from-record PATH` | 可选，重放 `review` 生成的 `verdicts.json`，不重新判定 |
+| `--no-model` | 不调用模型，直接使用模板措辞 |
+| `--out-dir DIR` | 解释输出写入 `<DIR>/explain/<fixture-id>.json`，默认 `out/` |
+| `--record-dir DIR` | 运行记录目录，默认 `records/model-runs/` |
+| `--run-id ID` | 运行编号，如 `run-001`；缺省时自动递增 |
+
+`review` 退出码取本次运行中**最高**的结论等级；`--fail-on none` 或未达到阈值时返回 0。`explain` 在 `ok` / `degraded` 时返回 0，输入错误或被 C1 / C2 阻断时返回 4。
 
 | 退出码 | 含义 |
 |---|---|
-| 0 | 通过，或未达到 `--fail-on` 阈值 |
+| 0 | 通过，或未达到 `--fail-on` 阈值；`explain` 正常完成 |
 | 1 | 存在明确冲突 |
 | 2 | 最高等级为可疑连接 |
 | 3 | 最高等级为资料不足 |
-| 4 | 输入错误（文件不存在、JSON 非法、schema 校验失败等） |
+| 4 | 输入错误（文件不存在、JSON 非法、schema 校验失败等）或运行被阻断 |
 
 ## K1 规则
 
@@ -118,8 +187,12 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `tests/test_rules_uart.py` | 对端定义缺失、无对端、未连接、方向判定不外报 |
 | `tests/test_report.py` | 七节顺序、证据表、资料不足清单、可重放 |
 | `tests/test_cli.py` | 报告落盘、fail-on 与退出码、输入错误 |
+| `tests/test_model_payload.py` | C1 白名单：合法字段通过，额外字段、未知等级、重复编号被拒 |
+| `tests/test_model_gateway.py` | mock 正常、C1 / C2 拦截、degraded、响应契约与引用子集校验 |
+| `tests/test_model_records.py` | C3 JSONL 字段、ok / degraded / blocked 记录、Key 不落盘 |
+| `tests/test_explain_cli.py` | `verdicts.json` 输出、`--no-model` 对照、blocked 退出码 |
 
-测试只使用 L2 合成夹具，模型调用不存在，不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
+测试只使用 L2 合成夹具，模型调用只使用 mock 或注入 provider，不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
 
 ## 尚未实现
 
@@ -127,7 +200,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 - 连接提取与 G-A / G-B / G-C 三道证据闸门。
 - CHK-PIN-FUNC（U1 四个 UART 相关引脚）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
 - UART 直连 / 交叉的方向判定。
-- 接入至少一家模型厂商并产出可复现运行记录。
+- 接入真实厂商并产出可复现运行记录：K4 只提供离线骨架与 mock / degraded / blocked 记录，真实记录需用户本地使用自己的 Key 生成。
 - pre-commit 脱敏拦截与双人复核自动化。
 
 计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。
@@ -153,22 +226,24 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 │   ├── contracts/                    # 数据模型、枚举、schema 校验
 │   ├── rules/                        # CHK-MPN、CHK-UART-DIR 与引擎
 │   ├── report/                       # 七节中文 Markdown 模板
-│   ├── cli/                          # pinlens review
-│   ├── review.py                     # 离线管线与退出码
+│   ├── model/                        # K4 网关、C1/C2/C3、mock 与兼容 provider
+│   ├── cli/                          # pinlens review / explain
+│   ├── review.py                     # 离线审查管线与退出码
+│   ├── explain.py                    # explain 编排与 verdicts.json
 │   └── __init__.py
+├── records/model-runs/               # ok / degraded / blocked 脱敏运行记录
 ├── tests/                            # pytest 用例与夹具说明
 ├── private/                          # 本地私有数据，不入库（预留）
 └── out/                              # 运行产物，不入库（预留）
 ```
 
-## 模型接入说明（K1 未接入）
+## 模型接入边界（K4 离线骨架）
 
-- 首选 `openai_compatible` 协议，建议使用 DeepSeek 等服务商；至少一家厂商需提供可复现运行记录。
-- API Key 只从环境变量读取，不写入仓库、配置、日志或 `out/`。
-- 请求只发送 L2 脱敏后的结构化结论；模型输出需通过 schema 校验、结论集合比对与证据引用校验。
+- 首选 `openai_compatible` 协议，可替换为 DeepSeek 等兼容服务商；真实厂商记录需在本机配置 Key 后生成。
+- API Key 只从环境变量读取，不写入仓库、配置、日志、`out/` 或运行记录。
+- 请求只发送 L2 结构化结论；模型输出需通过 C1 / C2 与响应契约校验，`cited_verdict_ids` 必须是输入 `verdict_id` 的子集。
 - 运行状态分为 `ok`、`degraded`、`blocked`，格式与示例见 [模型网关与运行记录](docs/模型网关与运行记录.md)。
-
-当前代码中没有任何网络请求或模型调用路径；报告措辞全部由模板产生。
+- 仓库内的测试与三类记录只使用 mock，不发起真实网络请求；mock 记录不能替代真实厂商记录。
 
 ## 脱敏与合规
 

@@ -1,10 +1,37 @@
-"""测试替身：完全不调用真实嘉立创 EDA 客户端，也不读取任何真实工程。"""
+"""测试替身：完全不调用真实嘉立创 EDA 客户端，也不读取任何真实工程。
+
+会话结构按本机实测的 ``session list`` 输出构造：``sessionId`` / ``renderId`` /
+``status`` / ``headless`` / ``origin`` / ``path`` / ``title``。sessionId 与标题
+均为假值，不使用任何真实会话或工程名称。
+"""
 
 import json
 from types import SimpleNamespace
 
 from pinlens.capture.cli_client import ClientCommand, CommandResult
 from pinlens.capture.envelope import parse_envelope
+
+FAKE_SESSION_ID = "session-fake-0001"
+FAKE_SESSION_ID_2 = "session-fake-0002"
+
+
+def session_entry(
+    session_id=FAKE_SESSION_ID,
+    version="4.1.126",
+    *,
+    status="alive",
+    title_prefix="demo-project",
+    headless=False,
+):
+    return {
+        "sessionId": session_id,
+        "renderId": 2,
+        "status": status,
+        "headless": headless,
+        "origin": "user",
+        "path": None,
+        "title": f"{title_prefix} | 嘉立创EDA(专业版) - V{version}",
+    }
 
 
 def envelope(value, *, ok=True):
@@ -43,13 +70,14 @@ class ScriptedClient:
 
     def __init__(self, *, version="4.1.126", sessions=None, apis=None, responses=None):
         self.version = version
-        self.sessions = sessions if sessions is not None else [{"id": "session-1", "mode": "ONLINE"}]
+        self.sessions = (
+            sessions if sessions is not None else [session_entry(version=version)]
+        )
         self.apis = apis or []
         self.responses = list(responses or [])
         self.invocations = []
         self.session_calls = 0
         self.doc_calls = 0
-        self.version_calls = 0
         self.observer = None
         self.on_invoke = None
 
@@ -59,11 +87,6 @@ class ScriptedClient:
 
     def resolve_executable(self):
         return "/opt/fake/lceda-pro"
-
-    def version_text(self):
-        self.version_calls += 1
-        self._notify("lceda-pro --version")
-        return f"lceda-pro {self.version}\n"
 
     def session_list(self):
         self.session_calls += 1
@@ -75,7 +98,8 @@ class ScriptedClient:
         self._notify("lceda-pro doc api")
         return envelope(self.apis)
 
-    def invoke(self, script, session=None):
+    def invoke(self, script, *, session=None):
+        assert session, "invoke 必须显式携带 session"
         self.invocations.append({"script": script, "session": session})
         if self.on_invoke is not None:
             self.on_invoke(script, session)
@@ -146,3 +170,12 @@ def synthetic_responses():
         list(SYNTHETIC_PINS["comp-token-j1"]),
         list(SYNTHETIC_NETS),
     ]
+
+
+UNKNOWN_FLAG_RESPONSE = json.dumps(
+    {
+        "ok": False,
+        "error": {"code": "UNKNOWN_FLAG", "message": "Unknown global flag: --version"},
+    },
+    ensure_ascii=False,
+)

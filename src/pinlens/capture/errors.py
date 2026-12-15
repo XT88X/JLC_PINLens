@@ -29,6 +29,7 @@ CODE_EXIT: dict[str, CaptureExit] = {
     "E-103": CaptureExit.CLIENT_ERROR,
     "E-104": CaptureExit.CLIENT_ERROR,
     "E-105": CaptureExit.INPUT_ERROR,
+    "E-106": CaptureExit.INPUT_ERROR,
     "E-201": CaptureExit.CONTRACT_ERROR,
     "E-202": CaptureExit.CONTRACT_ERROR,
     "E-203": CaptureExit.CONTRACT_ERROR,

@@ -61,7 +61,7 @@ K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子�
 - **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
 - **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
-- **测试**：152 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 83 个覆盖信封双层校验、只读守卫、版本闸、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
+- **测试**：164 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
 
 ## K4 已实现：模型网关离线骨架
 
@@ -123,6 +123,8 @@ PINLENS_MODEL_PROVIDER=mock \
 
 `pinlens doctor` 与 `pinlens capture` 通过嘉立创 EDA 专业版 CLI 只读采集工程、图页、器件、引脚与网表，输出符合 K1 契约的 L2 快照。**采集必须在用户本机执行**：远端沙箱与 CI 不运行客户端，仓库内没有真实工程、真实 API 基线或真实快照。
 
+接口事实以本机实测为准：客户端没有 `--version`，版本从 `session list` 的 `value[].title`（`V4.1.128`）解析；`invoke` 没有 `--script`，源码经临时 JS 文件由 `--code-file` 传入，`--code` 仅用于小片段；`session list` 没有 ONLINE 字段，`status=alive` 之外的模式一律标 `unverified` 并提示人工确认。
+
 ### 只读约束
 
 | 约束 | 实现 |
@@ -136,18 +138,27 @@ PINLENS_MODEL_PROVIDER=mock \
 ### 环境要求
 
 - Windows 10/11，PowerShell 5.1 或 7。
-- 嘉立创 EDA 专业版 ≥ V4.1.60（实测 4.1.123 / 4.1.126），ONLINE 模式且客户端已启动。
+- 嘉立创 EDA 专业版 ≥ V4.1.60（本机实测 V4.1.128），客户端已启动并打开工程。
+- `session list` **没有 ONLINE 字段**，`status=alive` 只表示会话可用；工具把模式标为 `unverified` 并提示人工确认，不猜测 ONLINE。
 - `lceda-pro` 在 PATH 中，或用 `--lceda-exe` / 环境变量 `PINLENS_LCEDA_EXE` 指定完整路径。
 - Python ≥ 3.11。
 
 ### 本地运行步骤（Windows PowerShell）
 
+客户端**没有 `--version` 参数**（调用会返回 `UNKNOWN_FLAG`）。先取 sessionId 与版本：
+
 ```powershell
+# 0. 取 sessionId 与版本：title 里的 V4.1.128
+lceda-pro session list
+# {"ok":true,"value":[{"sessionId":"<sessionId>","renderId":2,"status":"alive",
+#   "headless":false,"origin":"user","path":null,
+#   "title":"<工程名> | 嘉立创EDA(专业版) - V4.1.128"}],"logs":[],"durationMs":0}
+
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 
-# 1. 环境检查：客户端、版本、会话
+# 1. 环境检查：客户端、版本（取自 session title）、alive 会话
 pinlens doctor
 
 # 2. 记录本机 API 基线（只含接口名与摘要，不含工程数据）
@@ -159,28 +170,32 @@ pinlens doctor --check-api
 # 4. 先看命令骨架与接口候选，不执行任何客户端命令
 pinlens capture --project <工程UUID> --dry-run
 
-# 5. 只读采集，输出 L2 快照、采集摘要与审计
-pinlens capture --project <工程UUID> --sheet <图页token> --out-dir out\capture `
-  --redaction L2 --project-file <本地工程文件>
+# 5. 只读采集；多个 alive 会话时必须显式 --session
+pinlens capture --project <工程UUID> --session <sessionId> --sheet <图页token> `
+  --out-dir out\capture --redaction L2 --project-file <本地工程文件>
 ```
 
 说明：
 
+- `--session` 取 `session list` 中 `status=alive` 的 `sessionId`；只有一个 alive 会话时自动使用，多个必须显式指定（E-104）。
+- `invoke` 的真实参数面是 `--session`、`--code`、`--fn`、`--args`、`--ext-uuid`、`--timeout`、`--code-file`；本工具默认把源码写入临时 JS 文件并用 `--code-file` 传入，`--code` 仅在 `PINLENS_LCEDA_CODE_MODE=code` 且脚本 ≤4000 字符时使用。
+- 传给客户端的 `--timeout` 单位为毫秒，默认 60000，可用 `PINLENS_LCEDA_INVOKE_TIMEOUT_MS` 调整。
 - `--sheet` 可重复；省略时采集 `sheet.list` 返回的全部图页。
 - `--project` 必须是显式 UUID，工具不做名称模糊匹配。
 - 未提供 `--project-file` 时前后哈希不可比，审计记录 `hash_check=unavailable`，需要人工确认工程未被修改。
-- 命令骨架中 `invoke` 的载荷参数默认 `--script`，请用 `lceda-pro invoke --help` 核对；可用 `PINLENS_LCEDA_INVOKE_BODY_FLAG` 覆盖，用 `PINLENS_LCEDA_SESSION_FLAG` 覆盖会话参数名。
 - `openProject` 可能丢失客户端未保存的变更：确需打开时先保存或改用工程副本。
 - 仓库内**没有预置 API 基线**：`baselines/api/<version>.json` 只能由用户在本机生成，请勿手工编辑或伪造。
+- `doc api` 的完整参数尚未取得：工具默认执行 `lceda-pro doc api`，额外参数用 `PINLENS_LCEDA_DOC_API_ARGS` 追加，不写死未知参数。
 
 客户端相关的可选环境变量（只写变量名）：
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `PINLENS_LCEDA_EXE` | `lceda-pro` | 客户端可执行文件路径 |
-| `PINLENS_LCEDA_INVOKE_BODY_FLAG` | `--script` | `invoke` 传入 JS 的参数名 |
-| `PINLENS_LCEDA_SESSION_FLAG` | `--session` | `invoke` 指定会话的参数名 |
-| `PINLENS_LCEDA_TIMEOUT` | `60` | 单条命令超时秒数 |
+| `PINLENS_LCEDA_CODE_MODE` | `file` | `file` 用 `--code-file`；`code` 用 `--code`（仅小片段） |
+| `PINLENS_LCEDA_INVOKE_TIMEOUT_MS` | `60000` | invoke 的 `--timeout`（毫秒） |
+| `PINLENS_LCEDA_DOC_API_ARGS` | 空 | 追加给 `doc api` 的参数，如 `--json` |
+| `PINLENS_LCEDA_TIMEOUT` | `60` | 单条本地命令超时秒数 |
 | `PINLENS_LCEDA_ENCODING` | `utf-8` | 输出解码；Windows 控制台异常时可改 `gbk` |
 
 ### 输出与回传物
@@ -269,7 +284,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `--dry-run` | 只打印命令骨架与采集计划，不执行任何客户端命令 |
 | `--allow-project-open` | 允许 `openProject`；必须同时提供 `--project`，可能丢失未保存变更 |
 | `--project-file PATH` | 本地工程文件，用于采集前后哈希比对 |
-| `--session ID` | 多会话时指定 session id |
+| `--session ID` | 指定 alive 会话的 sessionId；多个 alive 会话时必填 |
 | `--audit-dir DIR` | 审计目录，默认 `<out-dir>/audit` |
 | `--lceda-exe PATH` / `--timeout SECONDS` / `--run-id ID` | 客户端路径、超时与运行编号 |
 

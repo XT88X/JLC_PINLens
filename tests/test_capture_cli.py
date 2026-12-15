@@ -10,8 +10,11 @@ from pinlens.cli.main import main
 from pinlens.contracts.snapshot import parse_snapshot
 
 from fake_lceda import (
+    FAKE_SESSION_ID,
+    FAKE_SESSION_ID_2,
     SYNTHETIC_APIS,
     ScriptedClient,
+    session_entry,
     synthetic_responses,
 )
 
@@ -35,8 +38,19 @@ def test_doctor_reports_version_and_api_baseline(tmp_path, monkeypatch, capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "判定：通过" in out
-    assert "版本：4.1.126" in out
+    assert "版本：4.1.126（来源：session list title）" in out
+    assert "会话：1 个（alive 1 个）" in out
+    assert "mode=unverified" in out
+    assert "demo-project" not in out, "会话标题不得出现在输出中"
     assert (tmp_path / "4.1.126.json").is_file()
+
+
+def test_doctor_never_calls_version_flag(monkeypatch, capsys):
+    client = ScriptedClient(apis=SYNTHETIC_APIS)
+    _patch_client(monkeypatch, client)
+    assert main(["doctor"]) == 0
+    assert client.session_calls == 1
+    assert "session list" in capsys.readouterr().out
 
 
 def test_doctor_below_minimum_version_exits_five(monkeypatch, capsys):
@@ -95,6 +109,7 @@ def test_capture_writes_l2_snapshot_and_audit(tmp_path, monkeypatch, capsys):
     snapshot = parse_snapshot(payload, source="capture")
     assert snapshot.fixture_level == "L2"
     assert not any("project.open" in item["script"] for item in client.invocations)
+    assert all(item["session"] == FAKE_SESSION_ID for item in client.invocations)
 
     summaries = list(tmp_path.glob("*.capture.json"))
     summary = json.loads(summaries[0].read_text(encoding="utf-8"))
@@ -160,14 +175,50 @@ def test_capture_empty_sheet_list_exits_seven(tmp_path, monkeypatch, capsys):
     assert "E-204" in capsys.readouterr().err
 
 
-def test_capture_multiple_sessions_requires_session_flag(tmp_path, monkeypatch, capsys):
+def test_capture_multiple_alive_sessions_requires_session_flag(tmp_path, monkeypatch, capsys):
     client = ScriptedClient(
         apis=SYNTHETIC_APIS,
         responses=synthetic_responses(),
-        sessions=[{"id": "s1", "mode": "ONLINE"}, {"id": "s2", "mode": "ONLINE"}],
+        sessions=[
+            session_entry(FAKE_SESSION_ID),
+            session_entry(FAKE_SESSION_ID_2),
+        ],
     )
     _patch_client(monkeypatch, client)
     code = main(["capture", "--project", "uuid-1", "--out-dir", str(tmp_path)])
+    assert code == 5
+    assert "E-104" in capsys.readouterr().err
+
+
+def test_capture_explicit_session_is_used(tmp_path, monkeypatch):
+    client = ScriptedClient(
+        apis=SYNTHETIC_APIS,
+        responses=synthetic_responses(),
+        sessions=[
+            session_entry(FAKE_SESSION_ID),
+            session_entry(FAKE_SESSION_ID_2),
+        ],
+    )
+    _patch_client(monkeypatch, client)
+    code = main(
+        [
+            "capture",
+            "--project",
+            "uuid-1",
+            "--out-dir",
+            str(tmp_path),
+            "--session",
+            FAKE_SESSION_ID_2,
+        ]
+    )
+    assert code == 0
+    assert all(item["session"] == FAKE_SESSION_ID_2 for item in client.invocations)
+
+
+def test_doctor_without_alive_session_exits_five(monkeypatch, capsys):
+    client = ScriptedClient(sessions=[session_entry(status="dead")])
+    _patch_client(monkeypatch, client)
+    code = main(["doctor"])
     assert code == 5
     assert "E-104" in capsys.readouterr().err
 

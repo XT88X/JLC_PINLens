@@ -47,24 +47,24 @@ def run_doctor(args: Any) -> int:
     print(f"客户端：已找到 {Path(executable).name}")
 
     sessions, session_env = _probe_sessions(client)
-    version = detect_version(client, session_env)
+    version = detect_version(session_env)
     ensure_minimum(version.version)
     print(f"版本：{version.version}（来源：{version.source}）")
     _print_sessions(sessions)
 
-    version_text = version.version or ""
+    resolved_version = version.version or ""
     if args.record_baseline:
         path, baseline = record_baseline(
-            client, baseline_dir=args.baseline_dir, version=version_text
+            client, baseline_dir=args.baseline_dir, version=resolved_version
         )
         print(f"已记录 API 基线：{path.as_posix()}（{len(baseline.apis)} 个接口，摘要 {baseline.digest}）")
     if args.check_api:
         diff, current = check_api_baseline(
-            client=client, baseline_dir=args.baseline_dir, client_version=version_text
+            client=client, baseline_dir=args.baseline_dir, client_version=resolved_version
         )
         print(
             f"API 基线比对：通过（{len(current)} 个接口，基线 {diff.baseline_version}，"
-            f"记录时间 {_baseline_recorded(args.baseline_dir, version_text)}）"
+            f"记录时间 {_baseline_recorded(args.baseline_dir, resolved_version)}）"
         )
     print("判定：通过")
     return 0
@@ -91,19 +91,19 @@ def run_capture(args: Any) -> int:
     guard.start()
     session_env = client.session_list()
     sessions = parse_sessions(session_env)
-    session_id = _select_session(sessions, args.session)
-    _ensure_online(sessions)
+    alive = tuple(session for session in sessions if session.alive)
+    session_id = _select_session(alive, args.session)
+    version = detect_version(session_env, session_id=session_id)
+    ensure_minimum(version.version)
+    print(f"客户端版本：{version.version}（来源：{version.source}）；alive 会话：{len(alive)} 个")
+    print("注意：session list 不提供 ONLINE 字段，mode=unverified，请人工确认客户端处于 ONLINE 模式。")
     guard.record(
         "session_probe",
         count=len(sessions),
-        online=sum(1 for session in sessions if session.is_online),
-        unknown=sum(1 for session in sessions if session.mode == "UNKNOWN"),
-        mode="ONLINE" if any(session.is_online for session in sessions) else "unverified",
-        explicit_session=bool(session_id),
+        alive=len(alive),
+        mode="unverified",
+        explicit_session=bool(args.session),
     )
-    version = detect_version(client, session_env)
-    ensure_minimum(version.version)
-    print(f"客户端版本：{version.version}；会话：{len(sessions)} 个")
 
     raw = collect(
         client,
@@ -188,6 +188,10 @@ def _print_dry_run(args: Any) -> None:
     print(f"工程 UUID：{args.project}")
     print(f"图页：{'全部（由 sheet.list 决定）' if not args.sheet else ', '.join(args.sheet)}")
     print(f"脱敏级别：{args.redaction}")
+    print(
+        "会话：真实执行时先运行 session list，取 status=alive 的 sessionId；"
+        + (f"当前指定 {args.session}" if args.session else "未指定时要求恰好一个 alive 会话")
+    )
     if args.allow_project_open:
         print("openProject：允许（显式 UUID + --allow-project-open）")
         print("  风险：打开工程可能丢失客户端未保存的变更，请先保存或改用工程副本。")
@@ -211,60 +215,28 @@ def _probe_sessions(client: LcedaClient) -> tuple[tuple[SessionInfo, ...], Any]:
     return parse_sessions(envelope), envelope
 
 
-def _ensure_online(sessions: Sequence[SessionInfo]) -> None:
-    if any(session.is_online for session in sessions):
-        return
-    if all(session.mode == "UNKNOWN" for session in sessions):
-        print(
-            "注意：未能从 session list 识别 ONLINE 状态，请人工确认客户端为 ONLINE 模式；"
-            "审计记录 mode=unverified。"
-        )
-        return
-    raise CaptureError(
-        "E-104",
-        "未识别到 ONLINE 模式会话，采集终止",
-        hint="嘉立创 EDA 专业版需在 ONLINE 模式下运行；离线接口在 ONLINE 下不可用。",
-    )
-
-
 def _print_sessions(sessions: Sequence[SessionInfo]) -> None:
-    online = sum(1 for session in sessions if session.is_online)
-    unknown = sum(1 for session in sessions if session.mode == "UNKNOWN")
-    if online:
-        print(f"会话：{len(sessions)} 个（ONLINE {online} 个）")
-    elif unknown == len(sessions):
-        print(
-            f"会话：{len(sessions)} 个（未能从 session list 识别 ONLINE 状态，"
-            "请人工确认客户端处于 ONLINE 模式）"
-        )
-    else:
-        raise CaptureError(
-            "E-104",
-            "会话存在但未识别到 ONLINE 模式",
-            hint="嘉立创 EDA 专业版需在 ONLINE 模式下运行；离线接口在 ONLINE 下不可用，反之亦然。",
-        )
-    if unknown:
-        print(f"提示：{unknown} 个会话状态未识别，不做猜测。")
+    alive = sum(1 for session in sessions if session.alive)
+    print(f"会话：{len(sessions)} 个（alive {alive} 个）")
+    print("注意：session list 不提供 ONLINE 字段，mode=unverified，请人工确认客户端为 ONLINE 模式。")
 
 
-def _select_session(sessions: Sequence[SessionInfo], requested: str | None) -> str | None:
+def _select_session(sessions: Sequence[SessionInfo], requested: str | None) -> str:
     if requested:
         if all(session.id != requested for session in sessions):
             raise CaptureError(
                 "E-104",
-                "指定的 --session 不在 session list 返回中",
-                hint="重新执行 doctor 查看会话数量，或省略 --session 使用当前活动会话。",
+                "指定的 --session 不是 alive 会话",
+                hint="先运行 lceda-pro session list，确认 sessionId 与 status=alive 后重试。",
             )
-        if any(session.mode == "OFFLINE" for session in sessions if session.id == requested):
-            raise CaptureError("E-104", "指定会话为 OFFLINE，无法采集")
         return requested
     if len(sessions) > 1:
         raise CaptureError(
             "E-104",
-            "存在多个客户端会话，请用 --session 指定",
+            "存在多个 alive 会话，请用 --session 指定",
             hint="多开客户端时无法确定工程所在会话；本工具不猜测。",
         )
-    return None
+    return sessions[0].id
 
 
 def _summary(

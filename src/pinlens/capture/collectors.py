@@ -5,13 +5,9 @@
 不会退回“凭记忆猜接口”。匹配规则只是候选模式，最终调用名会写入审计日志，
 可用 ``pinlens doctor --record-baseline`` 记录本机清单后复核。
 
-每次 ``invoke`` 的脚本都由本模块按固定模板生成：
-
-```js
-(async () => { try { const fn = <解析到的接口>; ... } catch (e) { ... } })()
-```
-
-脚本只读取数据并返回 ``{ok, value}``；脚本正文还要经过只读守卫的写入模式扫描。
+每次 ``invoke`` 都要求显式 ``--session <sessionId>``（由 ``session list`` 的
+``status=alive`` 条目提供），脚本正文经临时 JS 文件由 ``--code-file`` 传入。
+脚本只读取数据并返回 ``{ok, value}``；正文还要经过只读守卫的写入模式扫描。
 """
 
 import json
@@ -215,13 +211,19 @@ def collect(
     sheet_tokens: Sequence[str] = (),
     api_names: Sequence[str] | None = None,
     allow_project_open: bool = False,
-    session: str | None = None,
+    session: str,
 ) -> RawCollection:
     if not project_uuid.strip():
         raise CaptureError(
             "E-401",
             "采集必须提供显式工程 UUID",
             hint="用 --project 指定工程 UUID；本工具不会按名称模糊打开工程。",
+        )
+    if not session:
+        raise CaptureError(
+            "E-104",
+            "缺少会话标识，无法执行只读采集",
+            hint="先运行 lceda-pro session list，取 status=alive 的 sessionId 并用 --session 指定。",
         )
 
     names = tuple(api_names) if api_names is not None else api_names_from_envelope(client.doc_api())
@@ -323,7 +325,7 @@ def _run_op(
     key: str,
     api: str,
     args: Sequence[str],
-    session: str | None,
+    session: str,
     *,
     subject: str = "",
 ) -> RawOp:

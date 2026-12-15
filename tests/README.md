@@ -34,9 +34,9 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `test_model_records.py` | C3 JSONL、ok / degraded / blocked | 字段完整；Key 不落盘；blocked 的 output_digest 为空 |
 | `test_explain_cli.py` | `verdicts.json`、`--no-model` 对照、blocked | 结论集合一致；blocked 返回 4 且不生成解释输出 |
 | `test_capture_envelope.py` | 顶层 `ok=false`、`value` 业务失败、空数组、非 JSON、日志混排 | 分别报 E-202 / E-203 / E-204 / E-201 / E-205 |
-| `test_capture_client.py` | `session list`、`invoke`、`doc api`、可执行文件缺失、非零退出、超时 | argv 正确；失败报 E-101 / E-102 |
-| `test_capture_guard.py` | 白名单、写入 API、写入脚本、`openProject`、前后哈希、审计 | 分别报 E-401 / E-404 / E-403 / E-105；审计不含路径与邮箱 |
-| `test_capture_version.py` | 版本闸、`doc api` 形态、基线记录/加载/比对 | 4.1.59 报 E-103；漂移报 E-301；缺失报 E-302 |
+| `test_capture_client.py` | `session list`、`invoke`（`--session` / `--code-file` / `--args` / `--timeout`）、`doc api`、可执行文件缺失、非零退出、超时 | argv 只含真实参数面；失败报 E-101 / E-102 / E-104 / E-106 |
+| `test_capture_guard.py` | 白名单、写入 API、写入脚本、`openProject`、前后哈希、审计 | 分别报 E-401 / E-404 / E-403 / E-105；审计不含路径、会话 id 与邮箱 |
+| `test_capture_version.py` | session title 版本解析、UNKNOWN_FLAG 事实、`doc api` 形态、基线记录/加载/比对 | 4.1.59 报 E-103；漂移报 E-301；缺失报 E-302 |
 | `test_capture_collect.py` | 接口解析、空数组、网表反推、归一化、L2 脱敏 | 解析不到报 E-303；L2 通过 K1 schema 且无原始标识 |
 | `test_capture_cli.py` | `doctor` / `capture` 成功与失败、`--dry-run`、输出物 | 退出码 0/5/6/7/8 与文件清单符合预期 |
 

@@ -19,17 +19,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .cli_client import parse_sessions
 from .envelope import Envelope
 from .errors import CaptureError
 
 MIN_CLIENT_VERSION = (4, 1, 60)
-TESTED_VERSIONS = ("4.1.123", "4.1.126")
+TESTED_VERSIONS = ("4.1.123", "4.1.126", "4.1.128")
 DEFAULT_BASELINE_DIR = Path("baselines") / "api"
 
 _VERSION_RE = re.compile(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)")
 _API_NAME_KEYS = ("name", "api", "apiName", "key", "id")
 _API_CONTAINER_KEYS = ("apis", "list", "items", "data", "value", "result")
-_VERSION_KEYS = ("version", "clientVersion", "appVersion", "edaVersion")
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,10 @@ def ensure_minimum(version: str | None) -> str:
         raise CaptureError(
             "E-103",
             "无法识别客户端版本，未通过版本闸",
-            hint="运行 lceda-pro --version 确认版本；本工具要求 ≥ 4.1.60。",
+            hint=(
+                "从 lceda-pro session list 的 value[].title 读取形如 V4.1.128 的版本；"
+                "本工具要求 ≥ 4.1.60。客户端没有 --version 参数，不要调用它。"
+            ),
         )
     if version_tuple(version) < MIN_CLIENT_VERSION:
         minimum = ".".join(str(part) for part in MIN_CLIENT_VERSION)
@@ -89,22 +92,21 @@ def ensure_minimum(version: str | None) -> str:
     return version
 
 
-def detect_version(client: Any, session_envelope: Envelope | None = None) -> VersionInfo:
-    """优先读 ``--version``，失败再读 ``session list`` 的版本字段。"""
+def detect_version(session_envelope: Envelope, *, session_id: str | None = None) -> VersionInfo:
+    """从 ``session list`` 的 ``title`` 解析版本，例如 ``... - V4.1.128``。
 
-    try:
-        text = client.version_text()
-    except CaptureError:
-        text = ""
-    version = parse_version(text)
-    if version:
-        return VersionInfo(version=version, source="lceda-pro --version")
+    客户端没有 ``--version`` 参数（调用会返回 ``UNKNOWN_FLAG``），因此这里只读
+    session list，不发起任何额外命令。
+    """
 
-    if session_envelope is not None and session_envelope.ok:
-        version = _version_from_value(session_envelope.value)
+    sessions = parse_sessions(session_envelope)
+    ordered = [session for session in sessions if session.id == session_id] if session_id else []
+    ordered += [session for session in sessions if session.id != session_id]
+    for session in ordered:
+        version = parse_version(session.title)
         if version:
-            return VersionInfo(version=version, source="session list")
-    return VersionInfo(version=None, source="unknown")
+            return VersionInfo(version=version, source="session list title")
+    return VersionInfo(version=None, source="session list title")
 
 
 def api_names_from_envelope(envelope: Envelope, *, what: str = "doc api") -> tuple[str, ...]:
@@ -223,29 +225,6 @@ def check_api_baseline(
             ),
         )
     return diff, current
-
-
-def _version_from_value(value: Any) -> str | None:
-    if isinstance(value, Mapping):
-        for key in _VERSION_KEYS:
-            candidate = value.get(key)
-            if isinstance(candidate, str):
-                version = parse_version(candidate)
-                if version:
-                    return version
-        for key in _API_CONTAINER_KEYS:
-            nested = value.get(key)
-            if isinstance(nested, (list, Mapping)):
-                version = _version_from_value(nested)
-                if version:
-                    return version
-        return None
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        for item in value:
-            version = _version_from_value(item)
-            if version:
-                return version
-    return None
 
 
 def _collect_api_names(value: Any, depth: int = 0) -> tuple[str, ...]:

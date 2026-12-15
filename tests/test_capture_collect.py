@@ -26,6 +26,7 @@ from pinlens.capture.redact import (
 from pinlens.contracts.snapshot import parse_snapshot
 
 from fake_lceda import (
+    FAKE_SESSION_ID,
     SYNTHETIC_APIS,
     SYNTHETIC_NETS,
     SYNTHETIC_PINS,
@@ -50,6 +51,7 @@ def _collect(*, apis=None, responses=None, allow_project_open=False):
         guard=_guard(allow_project_open=allow_project_open),
         api_names=api_names,
         allow_project_open=allow_project_open,
+        session=FAKE_SESSION_ID,
     )
     return raw, client
 
@@ -89,6 +91,19 @@ def test_resolve_operations_skips_write_like_candidates():
     assert any("getSave" in note for note in resolution.notes)
 
 
+def test_collect_requires_session():
+    client = ScriptedClient(apis=SYNTHETIC_APIS, responses=synthetic_responses())
+    with pytest.raises(CaptureError) as error:
+        collect(
+            client,
+            project_uuid="uuid-1",
+            guard=_guard(),
+            api_names=SYNTHETIC_APIS,
+            session="",
+        )
+    assert error.value.code == "E-104"
+
+
 def test_collect_records_all_operations_and_subjects():
     raw, client = _collect()
     keys = [op.key for op in raw.ops]
@@ -102,6 +117,7 @@ def test_collect_records_all_operations_and_subjects():
     ]
     assert raw.subjects(PIN_LIST) == ("comp-token-u1", "comp-token-j1")
     assert len(client.invocations) == 6
+    assert all(item["session"] == FAKE_SESSION_ID for item in client.invocations)
     for invocation in client.invocations:
         assert "await fn(" in invocation["script"]
         assert "save" not in invocation["script"]

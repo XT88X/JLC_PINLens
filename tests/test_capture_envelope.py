@@ -98,6 +98,19 @@ def test_require_mapping_rejects_list_value():
     assert error.value.code == "E-205"
 
 
+def test_unknown_flag_response_is_top_level_failure():
+    """真实事实：客户端没有 --version，返回 UNKNOWN_FLAG 信封。"""
+
+    envelope = parse_envelope(
+        '{"ok":false,"error":{"code":"UNKNOWN_FLAG","message":"Unknown global flag: --version"}}'
+    )
+    assert envelope.state is EnvelopeState.TOP_LEVEL_FAILURE
+    with pytest.raises(CaptureError) as error:
+        envelope.ensure_ok()
+    assert error.value.code == "E-202"
+    assert "Unknown global flag" in str(error.value)
+
+
 def test_error_message_is_redacted():
     envelope = parse_envelope(
         '{"ok": false, "error": "failed at C:\\\\Users\\\\alice\\\\demo.eprj3 for alice@example.com"}'

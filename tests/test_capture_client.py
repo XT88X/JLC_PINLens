@@ -1,14 +1,27 @@
-"""cli_client：命令构造、可执行文件解析、错误映射与会话解析。"""
+"""cli_client：真实命令面（--code-file / --session / --args / --timeout）与会话解析。"""
 
+import json
 import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from pinlens.capture.cli_client import LcedaClient, parse_sessions
+from pinlens.capture.cli_client import (
+    INVOKE_FLAGS,
+    LcedaClient,
+    parse_sessions,
+)
 from pinlens.capture.envelope import parse_envelope
 from pinlens.capture.errors import CaptureError
 
-from fake_lceda import QueueRunner, envelope_text
+from fake_lceda import (
+    FAKE_SESSION_ID,
+    FAKE_SESSION_ID_2,
+    QueueRunner,
+    envelope_text,
+    session_entry,
+)
 
 
 def _client(tmp_path, outputs, **kwargs):
@@ -19,31 +32,112 @@ def _client(tmp_path, outputs, **kwargs):
     return client, runner
 
 
-def test_session_list_invokes_expected_subcommand(tmp_path):
-    client, runner = _client(tmp_path, [{"stdout": envelope_text([{"id": "s1", "mode": "ONLINE"}])}])
-    envelope = client.session_list()
-    argv, timeout = runner.calls[0]
-    assert argv[1:] == ("session", "list")
-    assert timeout == 60.0
-    assert parse_sessions(envelope)[0].is_online
+def test_session_list_uses_real_shape_and_alive_status(tmp_path):
+    session = session_entry()
+    client, runner = _client(tmp_path, [{"stdout": envelope_text([session])}])
+    sessions = parse_sessions(client.session_list())
+    assert runner.calls[0][0][1:] == ("session", "list")
+    assert sessions[0].id == FAKE_SESSION_ID
+    assert sessions[0].alive is True
+    assert sessions[0].mode == "unverified"
+    assert "V4.1.126" in sessions[0].title
 
 
-def test_invoke_passes_ext_uuid_and_body_flag(tmp_path):
+def test_invoke_uses_code_file_and_real_flag_surface(tmp_path):
     script = "(async () => ({ok: true, value: 1}))()"
-    client, runner = _client(tmp_path, [{"stdout": envelope_text({"ok": True, "value": 1})}])
-    envelope = client.invoke(script, session="session-1")
-    argv, _ = runner.calls[0]
-    assert argv[1:5] == ("invoke", "--ext-uuid", "eda", "--script")
-    assert argv[5] == script
-    assert argv[6:] == ("--session", "session-1")
+    seen = {}
+
+    def runner(argv, timeout):
+        code_index = list(argv).index("--code-file")
+        code_path = Path(argv[code_index + 1])
+        seen["path"] = code_path
+        seen["content"] = code_path.read_text(encoding="utf-8")
+        seen["argv"] = tuple(argv)
+        return SimpleNamespace(returncode=0, stdout=envelope_text({"ok": True, "value": 1}), stderr="")
+
+    client = LcedaClient(
+        executable=str(_touch(tmp_path / "lceda-pro")), runner=runner
+    )
+    envelope = client.invoke(script, session=FAKE_SESSION_ID)
+    argv = seen["argv"]
+
     assert envelope.value == {"ok": True, "value": 1}
+    assert argv[1] == "invoke"
+    assert argv[2] == "--session" and argv[3] == FAKE_SESSION_ID
+    assert argv[4:6] == ("--ext-uuid", "eda")
+    assert "--code-file" in argv
+    assert "--script" not in argv
+    assert argv[argv.index("--args") + 1] == "{}"
+    assert argv[argv.index("--timeout") + 1] == "60000"
+    assert seen["content"] == script
+    assert not seen["path"].exists(), "临时 JS 文件必须在调用后清理"
+
+    flags = {part for part in argv if part.startswith("--")}
+    assert flags <= INVOKE_FLAGS
 
 
-def test_invoke_without_session_omits_session_flag(tmp_path):
-    client, runner = _client(tmp_path, [{"stdout": envelope_text({"x": 1})}])
-    client.invoke("(async () => 1)()")
-    argv, _ = runner.calls[0]
-    assert "--session" not in argv
+def test_invoke_flag_surface_matches_real_help():
+    assert INVOKE_FLAGS == {
+        "--session",
+        "--code",
+        "--fn",
+        "--args",
+        "--ext-uuid",
+        "--timeout",
+        "--code-file",
+    }
+
+
+def test_code_mode_uses_inline_code_for_small_snippet(tmp_path):
+    client, runner = _client(
+        tmp_path,
+        [{"stdout": envelope_text({"ok": True})}],
+        env={"PINLENS_LCEDA_CODE_MODE": "code"},
+    )
+    client.invoke("(async () => 1)()", session=FAKE_SESSION_ID)
+    argv = runner.calls[0][0]
+    assert "--code" in argv
+    assert "--code-file" not in argv
+
+
+def test_code_mode_rejects_large_script(tmp_path):
+    client, _ = _client(tmp_path, [], env={"PINLENS_LCEDA_CODE_MODE": "code"})
+    with pytest.raises(CaptureError) as error:
+        client.invoke("x" * 5000, session=FAKE_SESSION_ID)
+    assert error.value.code == "E-106"
+    assert int(error.value.exit_code) == 4
+
+
+def test_invoke_requires_session(tmp_path):
+    client, _ = _client(tmp_path, [])
+    with pytest.raises(CaptureError) as error:
+        client.invoke("(async () => 1)()", session="")
+    assert error.value.code == "E-104"
+
+
+def test_observer_display_hides_session_code_and_args(tmp_path):
+    seen = []
+    client, _ = _client(
+        tmp_path,
+        [{"stdout": envelope_text({"ok": True})}],
+        observer=lambda label, result: seen.append(result.command.display()),
+    )
+    client.invoke("(async () => 1)()", session=FAKE_SESSION_ID)
+    display = seen[0]
+    assert FAKE_SESSION_ID not in display
+    assert "<session-id>" in display
+    assert "<code-file>" in display
+    assert "<args>" in display
+
+
+def test_doc_api_extra_args_are_configurable(tmp_path):
+    client, runner = _client(
+        tmp_path,
+        [{"stdout": envelope_text(["a.b"])}],
+        env={"PINLENS_LCEDA_DOC_API_ARGS": "--json"},
+    )
+    client.doc_api()
+    assert runner.calls[0][0][1:] == ("doc", "api", "--json")
 
 
 def test_doc_api_optional_name(tmp_path):
@@ -57,17 +151,7 @@ def test_doc_api_optional_name(tmp_path):
     assert runner.calls[1][0][1:] == ("doc", "api", "a.b")
 
 
-def test_body_flag_can_be_overridden_for_local_client(tmp_path):
-    client, runner = _client(
-        tmp_path,
-        [{"stdout": envelope_text({})}],
-        env={"PINLENS_LCEDA_INVOKE_BODY_FLAG": "--code"},
-    )
-    client.invoke("(async () => 1)()")
-    assert runner.calls[0][0][4] == "--code"
-
-
-def test_missing_executable_raises_e101(tmp_path):
+def test_missing_executable_raises_e101():
     client = LcedaClient(env={"PATH": ""}, runner=QueueRunner([]))
     with pytest.raises(CaptureError) as error:
         client.session_list()
@@ -102,42 +186,44 @@ def test_timeout_raises_e102(tmp_path):
     assert "超时" in str(error.value)
 
 
-def test_observer_receives_each_call(tmp_path):
-    seen = []
-    client, _ = _client(
-        tmp_path,
-        [{"stdout": envelope_text([{"id": "s1"}])}],
-        observer=lambda label, result: seen.append((label, result.returncode)),
-    )
-    client.session_list()
-    assert seen == [("lceda-pro session list", 0)]
+def test_parse_sessions_missing_id_is_ignored():
+    envelope = parse_envelope('{"ok": true, "value": [{"status": "alive"}]}')
+    with pytest.raises(CaptureError) as error:
+        parse_sessions(envelope)
+    assert error.value.code == "E-104"
 
 
-def test_parse_sessions_container_shape():
+def test_parse_sessions_no_alive_is_e104():
     envelope = parse_envelope(
-        '{"ok": true, "value": {"sessions": [{"sessionId": "abc", "status": "ONLINE"}]}}'
+        json.dumps({"ok": True, "value": [session_entry(status="dead")]})
     )
-    sessions = parse_sessions(envelope)
-    assert sessions[0].id == "abc"
-    assert sessions[0].is_online
+    with pytest.raises(CaptureError) as error:
+        parse_sessions(envelope)
+    assert error.value.code == "E-104"
+    assert "启动" in error.value.hint
 
 
-def test_parse_sessions_unknown_mode_is_not_online():
-    envelope = parse_envelope('{"ok": true, "value": [{"id": "s1", "title": "demo"}]}')
-    sessions = parse_sessions(envelope)
-    assert sessions[0].mode == "UNKNOWN"
-    assert not sessions[0].is_online
-
-
-def test_parse_sessions_empty_raises_e104():
+def test_parse_sessions_empty_is_e104():
     envelope = parse_envelope('{"ok": true, "value": []}')
     with pytest.raises(CaptureError) as error:
         parse_sessions(envelope)
     assert error.value.code == "E-104"
 
 
-def test_parse_sessions_ignores_entries_without_id():
-    envelope = parse_envelope('{"ok": true, "value": [{"mode": "ONLINE"}]}')
-    with pytest.raises(CaptureError) as error:
-        parse_sessions(envelope)
-    assert error.value.code == "E-104"
+def test_parse_sessions_keeps_all_sessions():
+    envelope = parse_envelope(
+        json.dumps(
+            {
+                "ok": True,
+                "value": [session_entry(FAKE_SESSION_ID), session_entry(FAKE_SESSION_ID_2)],
+            }
+        )
+    )
+    sessions = parse_sessions(envelope)
+    assert [session.id for session in sessions] == [FAKE_SESSION_ID, FAKE_SESSION_ID_2]
+    assert all(session.alive for session in sessions)
+
+
+def _touch(path):
+    path.write_text("", encoding="utf-8")
+    return path

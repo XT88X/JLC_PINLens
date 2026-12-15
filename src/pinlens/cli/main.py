@@ -247,6 +247,8 @@ def _explain(args: argparse.Namespace) -> int:
     if outcome.record_path is not None:
         print("")
         print(f"已写入运行记录：{outcome.record_path.as_posix()}")
+        if outcome.gate_results_path is not None:
+            print(f"已写入独立闸门结果：{outcome.gate_results_path.as_posix()}")
 
     if outcome.status == "blocked":
         for note in outcome.notes:

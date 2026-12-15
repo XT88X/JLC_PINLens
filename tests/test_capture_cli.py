@@ -145,6 +145,73 @@ def test_capture_business_failure_exits_seven(tmp_path, monkeypatch, capsys):
     assert "E-203" in capsys.readouterr().err
     assert list(tmp_path.glob("*.snapshot.json")) == []
 
+    audit = next((tmp_path / "audit").glob("*.jsonl"))
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    hash_events = [event for event in events if event["event"] == "hash_check"]
+    assert hash_events, "失败路径也必须留下 hash_check"
+    assert hash_events[-1]["status"] == "unavailable"
+    assert "未提供" in hash_events[-1]["note"]
+    failed = [event for event in events if event["event"] == "capture_failed"]
+    assert failed and failed[-1]["code"] == "E-203"
+
+
+def test_capture_failure_records_before_and_after_hash(tmp_path, monkeypatch, capsys):
+    project_file = tmp_path / "demo.eprj3"
+    project_file.write_text("design-v1", encoding="utf-8")
+    responses = [{"ok": True, "value": {"ok": False, "error": "permission denied"}}]
+    client = ScriptedClient(apis=SYNTHETIC_APIS, responses=responses)
+    _patch_client(monkeypatch, client)
+
+    code = main(
+        [
+            "capture",
+            "--project",
+            "uuid-1",
+            "--out-dir",
+            str(tmp_path / "capture"),
+            "--project-file",
+            str(project_file),
+        ]
+    )
+
+    assert code == 7
+    audit = next((tmp_path / "capture" / "audit").glob("*.jsonl"))
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    hash_event = [event for event in events if event["event"] == "hash_check"][-1]
+    assert hash_event["status"] == "unchanged"
+    assert hash_event["before"].startswith("sha256:")
+    assert hash_event["before"] == hash_event["after"]
+    assert [event["code"] for event in events if event["event"] == "capture_failed"] == ["E-203"]
+
+
+def test_capture_failure_does_not_mask_hash_change(tmp_path, monkeypatch, capsys):
+    project_file = tmp_path / "demo.eprj3"
+    project_file.write_text("design-v1", encoding="utf-8")
+    responses = [{"ok": True, "value": {"ok": False, "error": "permission denied"}}]
+    client = ScriptedClient(apis=SYNTHETIC_APIS, responses=responses)
+    client.on_invoke = lambda script, session: project_file.write_text("design-v2", encoding="utf-8")
+    _patch_client(monkeypatch, client)
+
+    code = main(
+        [
+            "capture",
+            "--project",
+            "uuid-1",
+            "--out-dir",
+            str(tmp_path / "capture"),
+            "--project-file",
+            str(project_file),
+        ]
+    )
+
+    assert code == 7, "失败路径保留原始错误码，不被 E-403 覆盖"
+    audit = next((tmp_path / "capture" / "audit").glob("*.jsonl"))
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    hash_event = [event for event in events if event["event"] == "hash_check"][-1]
+    assert hash_event["status"] == "changed"
+    assert hash_event["before"] != hash_event["after"]
+    assert [event["code"] for event in events if event["event"] == "capture_failed"] == ["E-203"]
+
 
 def test_capture_hash_change_exits_six(tmp_path, monkeypatch, capsys):
     project_file = tmp_path / "demo.eprj3"

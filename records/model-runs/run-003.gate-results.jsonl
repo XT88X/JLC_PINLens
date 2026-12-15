@@ -1,0 +1,1 @@
+{"audit_result": "pass", "checked_at": "2026-12-15T09:31:51Z", "failures": [], "gate_results": {"C1_payload_whitelist": "fail", "C2_outbound_filter": "not_run", "C3_audit_record": "pass"}, "record": "run-003.jsonl", "record_digest": "sha256:c480dccf85e50d2a9b218f901736e940a32a159efa3734abc5f97f332040a5df", "run_id": "run-003"}

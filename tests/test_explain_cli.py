@@ -96,7 +96,7 @@ def test_blocked_from_record_returns_input_error(tmp_path, snapshot_path, monkey
     assert _review(tmp_path, snapshot_path) == int(EXIT_CODE.OK)
     record_path = tmp_path / "reports" / "synthetic-min.verdicts.json"
     data = json.loads(record_path.read_text(encoding="utf-8"))
-    data["verdicts"][0]["decision"] = "D5 来源路径 " + "/" + "home/reviewer/private/board.eprj3"
+    data["verdicts"][0]["decision"] = "来源路径 " + "/" + "home/reviewer/private/board.eprj3"
     bad_record = tmp_path / "bad.verdicts.json"
     bad_record.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
@@ -115,7 +115,11 @@ def test_blocked_from_record_returns_input_error(tmp_path, snapshot_path, monkey
     assert code == int(EXIT_CODE.INPUT_ERROR)
     record = json.loads((out_dir / "records" / "run-003.jsonl").read_text(encoding="utf-8"))
     assert record["status"] == "blocked"
-    assert record["gates"]["C2_outbound_filter"] == "fail"
+    assert record["gates"]["C1_payload_whitelist"] == "fail"
+    gates = json.loads(
+        (out_dir / "records" / "run-003.gate-results.jsonl").read_text(encoding="utf-8")
+    )
+    assert gates["gate_results"]["C3_audit_record"] == "pass"
     assert not (out_dir / "explain" / "synthetic-min.json").exists()
 
 
@@ -152,3 +156,24 @@ def test_from_record_fixture_mismatch_returns_input_error(tmp_path, snapshot_pat
         str(tmp_path / "records"),
     )
     assert code == int(EXIT_CODE.INPUT_ERROR)
+
+
+def test_from_record_digest_mismatch_returns_input_error(tmp_path, snapshot_path):
+    assert _review(tmp_path, snapshot_path) == int(EXIT_CODE.OK)
+    path = tmp_path / "reports" / "synthetic-min.verdicts.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["input_digest"] = "sha256:" + "0" * 64
+    tampered = tmp_path / "tampered.verdicts.json"
+    tampered.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    code = _explain(
+        tmp_path,
+        snapshot_path,
+        "--from-record",
+        str(tampered),
+        "--record-dir",
+        str(tmp_path / "records"),
+    )
+
+    assert code == int(EXIT_CODE.INPUT_ERROR)
+    assert not (tmp_path / "records").exists()

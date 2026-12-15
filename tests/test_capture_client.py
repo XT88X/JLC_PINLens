@@ -224,6 +224,56 @@ def test_parse_sessions_keeps_all_sessions():
     assert all(session.alive for session in sessions)
 
 
+def _patch_subprocess(monkeypatch, seen, stdout):
+    def fake_run(argv, **kwargs):
+        seen["encoding"] = kwargs.get("encoding")
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(
+        "pinlens.capture.cli_client.subprocess.run", fake_run
+    )
+
+
+def test_encoding_defaults_to_utf8_for_subprocess(tmp_path, monkeypatch):
+    seen = {}
+    _patch_subprocess(monkeypatch, seen, envelope_text([session_entry()]))
+    client = LcedaClient(executable=str(_touch(tmp_path / "lceda-pro")))
+
+    client.session_list()
+
+    assert seen["encoding"] == "utf-8"
+
+
+def test_encoding_env_is_applied_by_default(tmp_path, monkeypatch):
+    seen = {}
+    _patch_subprocess(monkeypatch, seen, envelope_text([session_entry()]))
+    client = LcedaClient(
+        executable=str(_touch(tmp_path / "lceda-pro")),
+        env={"PINLENS_LCEDA_ENCODING": "gbk"},
+    )
+
+    client.session_list()
+
+    assert seen["encoding"] == "gbk"
+
+
+def test_bytes_stdout_is_decoded_with_configured_encoding(tmp_path):
+    text = envelope_text([session_entry()])
+
+    def runner(argv, timeout):
+        return SimpleNamespace(returncode=0, stdout=text.encode("gbk"), stderr="")
+
+    client = LcedaClient(
+        executable=str(_touch(tmp_path / "lceda-pro")),
+        env={"PINLENS_LCEDA_ENCODING": "gbk"},
+        runner=runner,
+    )
+
+    sessions = parse_sessions(client.session_list())
+
+    assert sessions[0].id == FAKE_SESSION_ID
+
+
 def _touch(path):
     path.write_text("", encoding="utf-8")
     return path

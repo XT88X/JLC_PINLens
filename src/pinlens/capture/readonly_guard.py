@@ -142,6 +142,7 @@ class ReadonlyGuard:
     project_uuid: str = ""
 
     _before: str | None = field(default=None, init=False)
+    _check: HashCheck | None = field(default=None, init=False)
     _denied: list[str] = field(default_factory=list, init=False)
 
     def start(self) -> None:
@@ -177,16 +178,12 @@ class ReadonlyGuard:
         if _WRITE_CALL_RE.search(script):
             self._deny("invoke", None, "采集脚本命中写入类调用模式")
 
-    def finish(self) -> HashCheck:
-        if self.project_file is None:
-            check = HashCheck(before=None, after=None, status="unavailable")
-            self.record("hash_check", status=check.status, note="未提供 --project-file，前后哈希不可比")
-            return check
-        after = self._hash_project_file()
-        status = "unchanged" if after == self._before else "changed"
-        check = HashCheck(before=self._before, after=after, status=status)
-        self.record("hash_check", status=status, before=self._before or "", after=after)
-        if status == "changed":
+    def finish(self, *, raise_on_change: bool = True) -> HashCheck:
+        """完成前后哈希闭环；重复调用复用首次结果，不重复写审计。"""
+
+        check = self._check if self._check is not None else self._compute_hash_check()
+        self._check = check
+        if check.status == "changed" and raise_on_change:
             raise CaptureError(
                 "E-403",
                 "采集前后工程文件哈希不一致，已按只读约束终止",
@@ -195,6 +192,42 @@ class ReadonlyGuard:
                     "如需采集，请先保存并关闭写入方，或改用工程副本。"
                 ),
             )
+        return check
+
+    def abort(self, error: BaseException) -> HashCheck:
+        """采集失败时仍完成哈希闭环：记录 before/after 或 unavailable 原因。"""
+
+        try:
+            check = self.finish(raise_on_change=False)
+        except CaptureError as hash_error:
+            check = HashCheck(before=self._before, after=None, status="unavailable")
+            self.record(
+                "hash_check",
+                status=check.status,
+                before=self._before or "",
+                after="",
+                note=f"采集失败后无法计算哈希：{hash_error.code}",
+            )
+        code = getattr(error, "code", type(error).__name__)
+        message = getattr(error, "message", str(error))
+        self.record("capture_failed", code=code, reason=message)
+        return check
+
+    def _compute_hash_check(self) -> HashCheck:
+        if self.project_file is None:
+            check = HashCheck(before=None, after=None, status="unavailable")
+            self.record(
+                "hash_check",
+                status=check.status,
+                before="",
+                after="",
+                note="未提供 --project-file，前后哈希不可比",
+            )
+            return check
+        after = self._hash_project_file()
+        status = "unchanged" if after == self._before else "changed"
+        check = HashCheck(before=self._before, after=after, status=status)
+        self.record("hash_check", status=status, before=self._before or "", after=after)
         return check
 
     def record_call(self, label: str, result: Any) -> None:

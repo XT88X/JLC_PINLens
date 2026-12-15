@@ -1,6 +1,6 @@
 # 测试
 
-K1、K2 与 K4 已实现可运行测试，全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。
+K1、K2 与 K4 已实现可运行测试（当前 184 个用例），全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。
 
 ## 运行方式
 
@@ -29,16 +29,16 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `test_cli.py` | 仅有资料不足 | 退出码 3 |
 | `test_cli.py` | 存在明确冲突 | 退出码 1，证据标记权威冻结 |
 | `test_cli.py` | 文件不存在、JSON 非法、缺子命令 | 退出码 4 |
-| `test_model_payload.py` | C1 payload 白名单 | 合法字段通过；额外字段、未知等级、重复编号被拒 |
-| `test_model_gateway.py` | mock 正常、C1 / C2 拦截、degraded | 阻断时不调用 provider；响应含额外字段或引用越界时降级 |
-| `test_model_records.py` | C3 JSONL、ok / degraded / blocked | 字段完整；Key 不落盘；blocked 的 output_digest 为空 |
-| `test_explain_cli.py` | `verdicts.json`、`--no-model` 对照、blocked | 结论集合一致；blocked 返回 4 且不生成解释输出 |
+| `test_model_payload.py` | C1 结构化令牌白名单 | 合法令牌通过；自由文本、额外字段、未知等级、重复编号被拒；`J1.1` / `N_LINK_A` 不进入 payload 且注入即被拒 |
+| `test_model_gateway.py` | mock 正常、C1 / C2 拦截、degraded | 阻断时不调用 provider；位号+引脚与 `N_` 网络名由 C1 / C2 拦截；响应含额外字段、引用越界或敏感文本时降级 |
+| `test_model_records.py` | C3 JSONL、独立闸门复核、`--from-record` | 运行记录 C3 固定 `not_run`；`.gate-results.jsonl` 独立给出 C3；写入侧自证、字段缺失、摘要不一致均失败；Key 不落盘 |
+| `test_explain_cli.py` | `verdicts.json`、`--no-model` 对照、blocked、摘要校验 | 结论集合一致；blocked 返回 4 且不生成解释输出；`input_digest` 不一致返回 4 |
 | `test_capture_envelope.py` | 顶层 `ok=false`、`value` 业务失败、空数组、非 JSON、日志混排 | 分别报 E-202 / E-203 / E-204 / E-201 / E-205 |
-| `test_capture_client.py` | `session list`、`invoke`（`--session` / `--code-file` / `--args` / `--timeout`）、`doc api`、可执行文件缺失、非零退出、超时 | argv 只含真实参数面；失败报 E-101 / E-102 / E-104 / E-106 |
+| `test_capture_client.py` | `session list`、`invoke`（`--session` / `--code-file` / `--args` / `--timeout`）、`doc api`、编码、可执行文件缺失、非零退出、超时 | argv 只含真实参数面；默认 `utf-8` 且 `PINLENS_LCEDA_ENCODING` 生效；失败报 E-101 / E-102 / E-104 / E-106 |
 | `test_capture_guard.py` | 白名单、写入 API、写入脚本、`openProject`、前后哈希、审计 | 分别报 E-401 / E-404 / E-403 / E-105；审计不含路径、会话 id 与邮箱 |
 | `test_capture_version.py` | session title 版本解析、UNKNOWN_FLAG 事实、`doc api` 形态、基线记录/加载/比对 | 4.1.59 报 E-103；漂移报 E-301；缺失报 E-302 |
 | `test_capture_collect.py` | 接口解析、空数组、网表反推、归一化、L2 脱敏 | 解析不到报 E-303；L2 通过 K1 schema 且无原始标识 |
-| `test_capture_cli.py` | `doctor` / `capture` 成功与失败、`--dry-run`、输出物 | 退出码 0/5/6/7/8 与文件清单符合预期 |
+| `test_capture_cli.py` | `doctor` / `capture` 成功与失败、`--dry-run`、失败路径哈希闭环、输出物 | 退出码 0/5/6/7/8；失败仍写 `hash_check`（before/after 或 unavailable）与 `capture_failed` |
 
 ## fake 客户端
 
@@ -53,7 +53,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | T1 | UART 直连且型号、手册、对端定义齐全 | 需要已冻结的手册与对端定义 |
 | T2 | UART 收发交叉 | 方向判定属于 K2 |
 | T4 | 非目标引脚触发 CHK-PIN-FUNC | 该规则未实现 |
-| T5 | L0 / L1 数据触发闸门拦截 | 仅有 schema 拒绝非 L2，证据闸门未实现 |
+| T5 | L0 / L1 数据触发闸门拦截 | 仅有 schema 拒绝非 L2；G-A / G-B 证据闸门未实现（模型侧 C1 / C2 / C3 已实现） |
 
 ## 约定
 

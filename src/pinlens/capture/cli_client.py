@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -154,7 +155,9 @@ class LcedaClient:
     ) -> None:
         self._env = dict(os.environ) if env is None else dict(env)
         self._config = ClientConfig.from_sources(executable, self._env, timeout=timeout)
-        self._runner: Runner = runner or _default_runner
+        self._runner: Runner = runner or partial(
+            _default_runner, encoding=self._config.encoding
+        )
         self._observer = observer
         self._cwd = str(cwd) if cwd is not None else None
         self._resolved_exe: str | None = None
@@ -398,12 +401,14 @@ def _which(candidate: str, env: Mapping[str, str]) -> str | None:
     return shutil.which(candidate, path=path_value)
 
 
-def _default_runner(argv: Sequence[str], timeout: float) -> subprocess.CompletedProcess[str]:
+def _default_runner(
+    argv: Sequence[str], timeout: float, *, encoding: str = "utf-8"
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         list(argv),
         capture_output=True,
         text=True,
-        encoding="utf-8",
+        encoding=encoding,
         errors="replace",
         timeout=timeout,
         check=False,

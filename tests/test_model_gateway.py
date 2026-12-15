@@ -5,6 +5,7 @@
 
 import pytest
 
+from pinlens.model import outbound_filter
 from pinlens.model.gateway import run_gateway, select_provider
 from pinlens.model.payload_builder import ExplainVerdict, build_payload
 
@@ -81,31 +82,48 @@ def test_c1_blocks_extra_payload_field_before_provider_call():
     assert any("C1 拦截" in note for note in outcome.notes)
 
 
-def test_c2_blocks_absolute_path_before_provider_call():
+def test_c1_blocks_refdes_pin_in_structured_field():
     provider = CountingProvider()
     payload = build_payload(VERDICTS)
-    payload["verdicts"][0]["decision"] = "D5 来源路径 " + "/" + "home/reviewer/private/board.eprj3"
+    payload["verdicts"][1]["decision_code"] = "J1.1"
 
     outcome = run_gateway(VERDICTS, provider_override=provider, payload_override=payload)
 
     assert provider.calls == 0
     assert outcome.status == "blocked"
-    assert outcome.gates["C1_payload_whitelist"] == "pass"
-    assert outcome.gates["C2_outbound_filter"] == "fail"
-    assert any("C2 拦截" in note for note in outcome.notes)
-    assert "reviewer" not in "".join(outcome.notes)
+    assert outcome.gates["C1_payload_whitelist"] == "fail"
+    assert outcome.gates["C2_outbound_filter"] == "not_run"
+    assert any("位号+引脚" in note for note in outcome.notes)
 
 
-def test_c2_blocks_api_key_like_token():
+def test_c1_blocks_raw_net_name_in_structured_field():
     provider = CountingProvider()
     payload = build_payload(VERDICTS)
-    payload["verdicts"][1]["decision"] = "sk-" + "abcdefgh12345678"
+    payload["verdicts"][1]["rule_id"] = "N_LINK_A"
 
     outcome = run_gateway(VERDICTS, provider_override=provider, payload_override=payload)
 
     assert provider.calls == 0
     assert outcome.status == "blocked"
-    assert outcome.gates["C2_outbound_filter"] == "fail"
+    assert outcome.gates["C1_payload_whitelist"] == "fail"
+    assert any("网络名原文" in note for note in outcome.notes)
+
+
+def test_outbound_filter_blocks_refdes_pin_and_net_name():
+    hits = outbound_filter.scan("对端 J1.1 与网络 N_LINK_A")
+
+    names = {hit.name for hit in hits}
+    assert {"refdes_pin", "net_name"} <= names
+    assert all("J1.1" not in hit.description for hit in hits)
+
+
+def test_outbound_filter_blocks_absolute_path_and_api_key():
+    assert "posix_absolute_path" in {
+        hit.name for hit in outbound_filter.scan("/" + "home/reviewer/private/board.eprj3")
+    }
+    assert "api_key_like" in {
+        hit.name for hit in outbound_filter.scan("sk-" + "abcdefgh12345678")
+    }
 
 
 def test_degraded_when_provider_missing_api_key():
@@ -175,6 +193,17 @@ def test_response_text_with_absolute_path_is_discarded():
 
     assert outcome.status == "degraded"
     assert outcome.source == "template"
+    assert "reviewer" not in "".join(outcome.notes)
+
+
+@pytest.mark.parametrize("leaked", ["对端 J1.1 缺少功能定义。", "网络 N_LINK_A 无对端。"])
+def test_response_text_with_identifiers_is_discarded(leaked):
+    provider = CountingProvider({"text": leaked, "cited_verdict_ids": ["F-0001"]})
+    outcome = run_gateway(VERDICTS, provider_override=provider)
+
+    assert outcome.status == "degraded"
+    assert outcome.source == "template"
+    assert leaked not in "".join(outcome.notes)
 
 
 @pytest.mark.parametrize(

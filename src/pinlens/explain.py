@@ -16,7 +16,9 @@ from .model.gateway import run_gateway, template_text
 from .model.payload_builder import ExplainVerdict, from_contract_verdict
 from .model.records import (
     DEFAULT_RECORD_DIR,
+    DIGEST_RE,
     KEY_SOURCE,
+    audit_record,
     build_record,
     digest_text,
     next_run_id,
@@ -44,6 +46,7 @@ class ExplainOutcome:
     gates: Mapping[str, str]
     notes: tuple[str, ...]
     record_path: Path | None
+    gate_results_path: Path | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -59,6 +62,9 @@ class ExplainOutcome:
             "gates": dict(self.gates),
             "notes": list(self.notes),
             "record": self.record_path.as_posix() if self.record_path else None,
+            "gate_results": (
+                self.gate_results_path.as_posix() if self.gate_results_path else None
+            ),
         }
 
 
@@ -124,8 +130,8 @@ def load_verdicts_record(path: str | Path) -> VerdictsRecord:
     if not isinstance(rule_pack, str) or not rule_pack:
         rule_pack = RULE_PACK_VERSION
     input_digest = payload.get("input_digest")
-    if not isinstance(input_digest, str):
-        input_digest = ""
+    if not isinstance(input_digest, str) or DIGEST_RE.fullmatch(input_digest) is None:
+        raise ExplainError(f"{path}：input_digest 缺失或格式非法，拒绝重放")
 
     raw_verdicts = payload.get("verdicts")
     if not isinstance(raw_verdicts, list):
@@ -203,6 +209,8 @@ def explain_snapshot(
             raise ExplainError(
                 f"结论记录 fixture_id={record.fixture_id!r} 与快照 {snapshot.fixture_id!r} 不一致"
             )
+        if record.input_digest != snapshot.input_digest:
+            raise ExplainError("结论记录 input_digest 与快照输入摘要不一致，拒绝重放")
         verdicts = record.verdicts
         rule_pack = record.rule_pack
 
@@ -240,8 +248,12 @@ def explain_snapshot(
     result = run_gateway(verdicts, env=env, timeout=timeout)
     finished_at = utc_now()
 
-    gates = dict(result.gates)
-    gates["C3_audit_record"] = "pass"
+    # 写入侧只落 C1 / C2；C3 固定 not_run，等独立复核后再给结论。
+    written_gates = {
+        "C1_payload_whitelist": result.gates.get("C1_payload_whitelist", "not_run"),
+        "C2_outbound_filter": result.gates.get("C2_outbound_filter", "not_run"),
+        "C3_audit_record": "not_run",
+    }
     resolved_run_id = run_id or next_run_id(record_dir)
     record = build_record(
         run_id=resolved_run_id,
@@ -252,7 +264,7 @@ def explain_snapshot(
         key_source=KEY_SOURCE,
         input_digest=snapshot.input_digest,
         rule_pack=rule_pack,
-        gates=gates,
+        gates=written_gates,
         status=result.status,
         findings=counts,
         output_digest=None if result.status == "blocked" else digest_text(result.text),
@@ -262,6 +274,12 @@ def explain_snapshot(
         notes="；".join(result.notes),
     )
     record_path = write_record(record, record_dir)
+
+    audit, gate_results_path = audit_record(
+        record_path, run_id=resolved_run_id, record_dir=record_dir
+    )
+    if not audit.passed:
+        raise ExplainError("C3 审计记录复核失败：" + "；".join(audit.failures))
 
     return ExplainOutcome(
         fixture_id=snapshot.fixture_id,
@@ -273,9 +291,10 @@ def explain_snapshot(
         source=result.source,
         text=result.text,
         cited_verdict_ids=result.cited_verdict_ids,
-        gates=gates,
+        gates=audit.gates,
         notes=result.notes,
         record_path=record_path,
+        gate_results_path=gate_results_path,
     )
 
 

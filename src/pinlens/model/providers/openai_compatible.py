@@ -25,6 +25,17 @@ _CLASS_LABELS = {
     CLASS.INSUFFICIENT.value: "资料不足",
 }
 
+_MISSING_LABELS = {
+    "mpn_attribute": "型号属性",
+    "frozen_mounting_list": "已冻结的贴装清单",
+    "pin_definition": "引脚定义",
+    "pin_function": "引脚功能定义",
+    "uart_direction": "UART 收发方向定义",
+    "manual_pinmux": "手册引脚复用表",
+    "net_connection": "网络连接信息",
+    "other": "其他资料",
+}
+
 
 class OpenAICompatibleProvider:
     name = "openai_compatible"
@@ -90,9 +101,15 @@ def _user_content(payload: Mapping[str, Any]) -> str:
     lines = ["规则引擎已给出以下结论，请只改写措辞，不要改变结论集合或等级："]
     for item in payload.get("verdicts", []):
         label = _CLASS_LABELS.get(item.get("class", ""), item.get("class", ""))
+        missing = (
+            "、".join(
+                _MISSING_LABELS.get(code, code) for code in item.get("missing_codes", [])
+            )
+            or "无"
+        )
         lines.append(
             f"- {item.get('verdict_id')}｜{item.get('rule_id')}｜{label}｜"
-            f"{item.get('decision')}｜缺失资料：{'、'.join(item.get('missing', [])) or '无'}"
+            f"决策行号 {item.get('decision_code', '')}｜缺失资料类别：{missing}"
         )
     lines.append("请输出 JSON：{\"text\": \"...\", \"cited_verdict_ids\": [\"...\"]}。")
     return "\n".join(lines)

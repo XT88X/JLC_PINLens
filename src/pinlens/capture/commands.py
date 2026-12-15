@@ -89,75 +89,79 @@ def run_capture(args: Any) -> int:
     client = build_client(args, observer=guard.record_call)
 
     guard.start()
-    session_env = client.session_list()
-    sessions = parse_sessions(session_env)
-    alive = tuple(session for session in sessions if session.alive)
-    session_id = _select_session(alive, args.session)
-    version = detect_version(session_env, session_id=session_id)
-    ensure_minimum(version.version)
-    print(f"客户端版本：{version.version}（来源：{version.source}）；alive 会话：{len(alive)} 个")
-    print("注意：session list 不提供 ONLINE 字段，mode=unverified，请人工确认客户端处于 ONLINE 模式。")
-    guard.record(
-        "session_probe",
-        count=len(sessions),
-        alive=len(alive),
-        mode="unverified",
-        explicit_session=bool(args.session),
-    )
-
-    raw = collect(
-        client,
-        project_uuid=args.project,
-        guard=guard,
-        sheet_tokens=tuple(args.sheet or ()),
-        allow_project_open=args.allow_project_open,
-        session=session_id,
-    )
-    hash_check = guard.finish()
-
-    normalized = build_payload(raw, level=args.redaction)
-    identifiers = collect_identifiers(normalized.payload)
-    redacted = redact_payload(normalized.payload, args.redaction)
-    if args.redaction == "L2":
-        assert_no_leak(json.dumps(redacted, ensure_ascii=False, sort_keys=True), identifiers)
-    payload = finalize(redacted)
-
-    if args.redaction == "L2":
-        ensure_contract(payload)
-    else:
-        print(
-            f"注意：{args.redaction} 结果不是 L2，schema 只接受 L2；该文件禁止入库、禁止出网、禁止进入 review。"
-        )
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    fixture_id = str(payload["fixture"]["id"])
-    snapshot_path = out_dir / f"{fixture_id}.snapshot.json"
-    summary_path = out_dir / f"{fixture_id}.capture.json"
-    notes = tuple(dict.fromkeys(raw.notes + normalized.notes))
     try:
-        snapshot_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        session_env = client.session_list()
+        sessions = parse_sessions(session_env)
+        alive = tuple(session for session in sessions if session.alive)
+        session_id = _select_session(alive, args.session)
+        version = detect_version(session_env, session_id=session_id)
+        ensure_minimum(version.version)
+        print(f"客户端版本：{version.version}（来源：{version.source}）；alive 会话：{len(alive)} 个")
+        print("注意：session list 不提供 ONLINE 字段，mode=unverified，请人工确认客户端处于 ONLINE 模式。")
+        guard.record(
+            "session_probe",
+            count=len(sessions),
+            alive=len(alive),
+            mode="unverified",
+            explicit_session=bool(args.session),
         )
-        summary_path.write_text(
-            json.dumps(
-                _summary(
-                    run_id=run_id,
-                    raw=raw,
-                    snapshot_name=snapshot_path.name,
-                    audit_name=audit_path.name,
-                    hash_status=hash_check.status,
-                    level=args.redaction,
-                    notes=notes,
-                    fixtures=payload,
-                ),
-                ensure_ascii=False,
-                indent=2,
+
+        raw = collect(
+            client,
+            project_uuid=args.project,
+            guard=guard,
+            sheet_tokens=tuple(args.sheet or ()),
+            allow_project_open=args.allow_project_open,
+            session=session_id,
+        )
+        hash_check = guard.finish()
+
+        normalized = build_payload(raw, level=args.redaction)
+        identifiers = collect_identifiers(normalized.payload)
+        redacted = redact_payload(normalized.payload, args.redaction)
+        if args.redaction == "L2":
+            assert_no_leak(json.dumps(redacted, ensure_ascii=False, sort_keys=True), identifiers)
+        payload = finalize(redacted)
+
+        if args.redaction == "L2":
+            ensure_contract(payload)
+        else:
+            print(
+                f"注意：{args.redaction} 结果不是 L2，schema 只接受 L2；该文件禁止入库、禁止出网、禁止进入 review。"
             )
-            + "\n",
-            encoding="utf-8",
-        )
-    except OSError as error:
-        raise CaptureError("E-501", f"快照写出失败：{error.strerror or error}") from error
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        fixture_id = str(payload["fixture"]["id"])
+        snapshot_path = out_dir / f"{fixture_id}.snapshot.json"
+        summary_path = out_dir / f"{fixture_id}.capture.json"
+        notes = tuple(dict.fromkeys(raw.notes + normalized.notes))
+        try:
+            snapshot_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            summary_path.write_text(
+                json.dumps(
+                    _summary(
+                        run_id=run_id,
+                        raw=raw,
+                        snapshot_name=snapshot_path.name,
+                        audit_name=audit_path.name,
+                        hash_status=hash_check.status,
+                        level=args.redaction,
+                        notes=notes,
+                        fixtures=payload,
+                    ),
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except OSError as error:
+            raise CaptureError("E-501", f"快照写出失败：{error.strerror or error}") from error
+    except Exception as error:
+        guard.abort(error)
+        raise
 
     project = payload["project"]
     print(f"采集完成：{fixture_id}（{args.redaction}）")

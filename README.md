@@ -41,7 +41,7 @@ Agent 层（编排与解释）
   ├─ collector   只读采集工程与器件资料
   ├─ netlist     连接提取，生成统一数据模型
   ├─ rules       规则引擎，输出结论与证据
-  ├─ evidence    证据闸门 G-A / G-B / G-C
+  ├─ evidence    证据闸门 G-A / G-B（未实现）与 G-C（K4 已实现为 C1 / C2 / C3）
   ├─ report      生成结构化报告
   └─ gateway     模型网关，仅做措辞
 ```
@@ -51,7 +51,7 @@ Agent 层（编排与解释）
 - **模型**：只做措辞。输入是已冻结的结论与脱敏证据，输出是文字表达，不产生新事实。
 - **证据闸门**：G-A 输入证据、G-B 连接证据、G-C 模型输出，任一道不通过则阻断并降级。
 
-K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子集；K2 实现了本地只读 `collector`（`doctor` / `capture`）；netlist、evidence 闸门与 gateway 尚未实现。详细职责与边界见 [架构与边界](docs/架构与边界.md)。
+K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子集；K2 实现了本地只读 `collector`（`doctor` / `capture`）；K4 实现了 `gateway` 与 C1 / C2 / C3 三道模型输出闸门；netlist 与 G-A / G-B 证据闸门尚未实现。详细职责与边界见 [架构与边界](docs/架构与边界.md)。
 
 ## K1 已实现（事实）
 
@@ -61,19 +61,19 @@ K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子�
 - **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
 - **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
-- **测试**：164 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
+- **测试**：184 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 48 个覆盖 C1 结构化令牌、C2 位号/网络名拦截、C3 独立闸门复核、`--from-record` 摘要校验、mock / degraded / blocked 与 `--no-model` 对照，K2 100 个覆盖信封双层校验、只读守卫、失败路径哈希闭环、编码生效、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
 
 ## K4 已实现：模型网关离线骨架
 
-模型只改写规则引擎已经判定好的结论措辞，不参与电气判断。请求只允许携带规则 ID、结论等级、决策行号、证据类型与缺失资料说明；响应只允许 `{text, cited_verdict_ids}`，且 `cited_verdict_ids` 必须是输入 `verdict_id` 的子集。模型不能输出或修改 `class`、证据或规则，违反时整份输出被丢弃并回退模板措辞。
+模型只改写规则引擎已经判定好的结论措辞，不参与电气判断。请求只允许携带**结构化令牌**：结论编号、规则 ID、结论等级、决策行号、证据类型与缺失资料类别；`subject`、`summary`、规则原始 `decision` / `missing` 文本与任何具体位号、位号+引脚、网络名都留在本地。响应只允许 `{text, cited_verdict_ids}`，且 `cited_verdict_ids` 必须是输入 `verdict_id` 的子集。模型不能输出或修改 `class`、证据或规则，违反时整份输出被丢弃并回退模板措辞。
 
 三道闸的 K4 口径：
 
 | 闸 | 名称 | 实现 | 失败处理 |
 |---|---|---|---|
-| C1 | payload 白名单 | [payload_builder.py](src/pinlens/model/payload_builder.py) 只构造白名单字段，不发送位号、网络名、型号原文或路径 | 阻断，不发送请求，记录 `blocked` |
-| C2 | 外发过滤 | [outbound_filter.py](src/pinlens/model/outbound_filter.py) 用正则拦截绝对路径、密钥模式、工程文件扩展名、邮箱等 | 阻断，不发送请求，记录 `blocked` |
-| C3 | 审计记录 | [records.py](src/pinlens/model/records.py) 每次运行写一行 JSONL，记录闸门结果与摘要 | 记录缺失即视为实现缺陷 |
+| C1 | `C1_payload_whitelist` | [payload_builder.py](src/pinlens/model/payload_builder.py) 只构造结构化令牌字段，并复核令牌格式与内容；出现位号+引脚（如 `J1.1`）或网络名原文（如 `N_LINK_A`）即阻断 | 阻断，不发送请求，记录 `blocked` |
+| C2 | `C2_outbound_filter` | [outbound_filter.py](src/pinlens/model/outbound_filter.py) 用正则拦截绝对路径、密钥模式、Bearer、邮箱、工程文件扩展名、位号/位号+引脚与 `N_` 网络名 | 请求侧命中：阻断不发送；响应侧命中：丢弃输出并回退模板 |
+| C3 | `C3_audit_record` | [records.py](src/pinlens/model/records.py) 运行记录落盘后重新读盘独立复核，结果写入 `run-NNN.gate-results.jsonl`；写入侧固定记 `not_run`，不允许自证通过 | 复核失败即视为实现缺陷，`explain` 以输入错误终止 |
 
 ### 环境变量（只写变量名，不含任何 Key）
 
@@ -107,15 +107,15 @@ PINLENS_MODEL_PROVIDER=mock \
 
 ### 运行记录
 
-`records/model-runs/` 保存三类脱敏记录：
+`records/model-runs/` 保存三类脱敏记录与独立的闸门复核结果：
 
 | 文件 | 状态 | 生成方式 |
 |---|---|---|
-| `run-001.jsonl` | `ok` | mock provider，C1 / C2 通过 |
-| `run-002.jsonl` | `degraded` | `openai_compatible` 未配置 Key，回退模板措辞 |
-| `run-003.jsonl` | `blocked` | 请求命中 C2 正则，未发送模型请求 |
+| `run-001.jsonl` / `run-001.gate-results.jsonl` | `ok` | mock provider，C1 / C2 通过，C3 独立复核通过 |
+| `run-002.jsonl` / `run-002.gate-results.jsonl` | `degraded` | `openai_compatible` 未配置 Key，回退模板措辞 |
+| `run-003.jsonl` / `run-003.gate-results.jsonl` | `blocked` | C1 拦截未结构化决策，未发送模型请求 |
 
-记录只含运行编号、provider、脱敏 endpoint、输入摘要、闸门结果、结论计数与输出摘要，不含位号、网络名、型号原文、工程路径或密钥值。
+运行记录只含运行编号、provider、脱敏 endpoint、输入摘要、C1 / C2 结果、结论计数与输出摘要；`C3_audit_record` 在运行记录中固定为 `not_run`，最终三道闸结果写在独立的 `.gate-results.jsonl`，并带运行记录的 `record_digest`。两类文件都不含位号、网络名、型号原文、工程路径或密钥值。
 
 **mock 记录不能替代真实厂商记录。** 仓库内的三类记录用于验证契约与闸门，其中 `run-001` 明确标注 `mock`；按参赛要求提交的真实厂商可复现记录需由用户在本机配置自己的 Key 后生成，不得把 Key 写入仓库、日志或运行记录。
 
@@ -123,7 +123,7 @@ PINLENS_MODEL_PROVIDER=mock \
 
 `pinlens doctor` 与 `pinlens capture` 通过嘉立创 EDA 专业版 CLI 只读采集工程、图页、器件、引脚与网表，输出符合 K1 契约的 L2 快照。**采集必须在用户本机执行**：远端沙箱与 CI 不运行客户端，仓库内没有真实工程、真实 API 基线或真实快照。
 
-接口事实以本机实测为准：客户端没有 `--version`，版本从 `session list` 的 `value[].title`（`V4.1.128`）解析；`invoke` 没有 `--script`，源码经临时 JS 文件由 `--code-file` 传入，`--code` 仅用于小片段；`session list` 没有 ONLINE 字段，`status=alive` 之外的模式一律标 `unverified` 并提示人工确认。
+接口事实以本机实测为准：客户端没有 `--version`，版本从 `session list` 的 `value[].title`（`V4.1.128`）解析；`invoke` 没有 `--script`，源码经临时 JS 文件由 `--code-file` 传入，`--code` 仅用于小片段；`session list` 没有 ONLINE 字段，`status=alive` 之外的模式一律标 `unverified` 并提示人工确认。`PINLENS_LCEDA_ENCODING` 默认 `utf-8` 并直接作用于子进程解码；采集失败（客户端错误、业务失败、写出失败）时仍写哈希闭环：记录 `before` / `after`，无法计算时记录 `unavailable` 原因，并追加 `capture_failed` 事件。
 
 ### 只读约束
 
@@ -182,7 +182,7 @@ pinlens capture --project <工程UUID> --session <sessionId> --sheet <图页toke
 - 传给客户端的 `--timeout` 单位为毫秒，默认 60000，可用 `PINLENS_LCEDA_INVOKE_TIMEOUT_MS` 调整。
 - `--sheet` 可重复；省略时采集 `sheet.list` 返回的全部图页。
 - `--project` 必须是显式 UUID，工具不做名称模糊匹配。
-- 未提供 `--project-file` 时前后哈希不可比，审计记录 `hash_check=unavailable`，需要人工确认工程未被修改。
+- 未提供 `--project-file` 时前后哈希不可比，审计记录 `hash_check=unavailable` 并写明原因，需要人工确认工程未被修改；采集失败时同样记录 `hash_check`（`unchanged` / `changed` / `unavailable`）与 `capture_failed`。
 - `openProject` 可能丢失客户端未保存的变更：确需打开时先保存或改用工程副本。
 - 仓库内**没有预置 API 基线**：`baselines/api/<version>.json` 只能由用户在本机生成，请勿手工编辑或伪造。
 - `doc api` 的完整参数尚未取得：工具默认执行 `lceda-pro doc api`，额外参数用 `PINLENS_LCEDA_DOC_API_ARGS` 追加，不写死未知参数。
@@ -196,7 +196,7 @@ pinlens capture --project <工程UUID> --session <sessionId> --sheet <图页toke
 | `PINLENS_LCEDA_INVOKE_TIMEOUT_MS` | `60000` | invoke 的 `--timeout`（毫秒） |
 | `PINLENS_LCEDA_DOC_API_ARGS` | 空 | 追加给 `doc api` 的参数，如 `--json` |
 | `PINLENS_LCEDA_TIMEOUT` | `60` | 单条本地命令超时秒数 |
-| `PINLENS_LCEDA_ENCODING` | `utf-8` | 输出解码；Windows 控制台异常时可改 `gbk` |
+| `PINLENS_LCEDA_ENCODING` | `utf-8` | 子进程输出解码，默认 `utf-8` 并默认生效；Windows 控制台异常时可改 `gbk` |
 
 ### 输出与回传物
 
@@ -338,13 +338,13 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ## 尚未实现
 
 - 在真实工程上验证 K2 采集：接口调用参数、`doc api` 返回结构与 `session list` 字段需用户在本机核对；仓库内没有真实基线。
-- 连接提取与 G-A / G-B / G-C 三道证据闸门。
+- 连接提取与 G-A / G-B 证据闸门（G-C 已由 K4 的 C1 / C2 / C3 实现）。
 - CHK-PIN-FUNC（U1 四个 UART 相关引脚）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
 - UART 直连 / 交叉的方向判定。
 - 接入真实厂商并产出可复现运行记录：K4 只提供离线骨架与 mock / degraded / blocked 记录，真实记录需用户本地使用自己的 Key 生成。
 - pre-commit 脱敏拦截与双人复核自动化。
 
-计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。K2 的 G2「只读接入」验收条目仍需用户在本地执行两次采集并提交前后哈希对照表后才能勾选。
+计划范围以 [目标验收表](docs/目标验收表.md) 为准，未勾选即未完成。K2 的 G2「只读接入」验收条目仍需用户在本地执行两次采集，提交工程文件前后 SHA-256 与 mtime 对照表，并记录 `session list` 无 ONLINE 字段、`mode=unverified` 的人工确认结论后才能勾选。
 
 ## 目录结构
 
@@ -385,9 +385,11 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 - 首选 `openai_compatible` 协议，可替换为 DeepSeek 等兼容服务商；真实厂商记录需在本机配置 Key 后生成。
 - API Key 只从环境变量读取，不写入仓库、配置、日志、`out/` 或运行记录。
-- 请求只发送 L2 结构化结论；模型输出需通过 C1 / C2 与响应契约校验，`cited_verdict_ids` 必须是输入 `verdict_id` 的子集。
+- 请求只发送结构化令牌（规则 ID、等级、决策行号、证据类型、缺失资料类别），不发送位号、位号+引脚、网络名、型号原文或路径；模型输出需通过 C1 / C2 与响应契约校验，`cited_verdict_ids` 必须是输入 `verdict_id` 的子集。
+- 运行记录与独立闸门结果分离：`run-NNN.jsonl` 只落 C1 / C2，`C3_audit_record` 固定 `not_run`；落盘后由 `verify_record` 重新读盘复核，结果写 `run-NNN.gate-results.jsonl`。
+- `--from-record` 必须携带与快照一致的 `input_digest`，缺失或不一致直接失败。
 - 运行状态分为 `ok`、`degraded`、`blocked`，格式与示例见 [模型网关与运行记录](docs/模型网关与运行记录.md)。
-- 仓库内的测试与三类记录只使用 mock，不发起真实网络请求；mock 记录不能替代真实厂商记录。
+- 仓库内的三类记录与测试都不发起真实网络请求（mock / 缺 Key 降级 / C1 阻断）；mock 记录不能替代真实厂商记录。
 
 ## 脱敏与合规
 

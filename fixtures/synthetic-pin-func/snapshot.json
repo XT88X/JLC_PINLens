@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.0",
+  "fixture": {
+    "id": "synthetic-pin-func",
+    "level": "L2",
+    "note": "独立构造的 8 脚合成器件，仅用于 CHK-PIN-FUNC 触发集合测试；引脚名与引脚号均为合成值，不代表任何真实芯片的引脚定义或手册页码。"
+  },
+  "project": {
+    "id": "PRJ-SYNTH-PINFUNC-001",
+    "name": "合成引脚复用范围夹具",
+    "sheets": [
+      {
+        "id": "S1",
+        "name": "主图页",
+        "index": 1,
+        "component_refs": ["U1", "J1"]
+      }
+    ],
+    "components": [
+      {
+        "ref": "U1",
+        "kind": "ic",
+        "sheet_id": "S1",
+        "attributes": {
+          "mpn": "SYNTH-PF-8P",
+          "mpn_mounted": "SYNTH-PF-8P",
+          "package": "DIP-8"
+        },
+        "pins": [
+          {"number": "1", "name": "VDD", "functions": ["power"], "net": "N_VDD"},
+          {"number": "2", "name": "GND", "functions": ["ground"], "net": "N_GND"},
+          {"number": "3", "name": "TXD0", "functions": ["uart_tx"], "net": "N_TXD0"},
+          {"number": "4", "name": "RXD0", "functions": ["uart_rx"], "net": "N_RXD0"},
+          {"number": "5", "name": "IO17", "functions": ["gpio"], "net": "N_IO17"},
+          {"number": "6", "name": "IO18", "functions": ["gpio"], "net": "N_IO18"},
+          {"number": "7", "name": "IO3", "functions": ["gpio"], "net": null},
+          {"number": "8", "name": "NRST", "functions": ["reset"], "net": null}
+        ]
+      },
+      {
+        "ref": "J1",
+        "kind": "connector",
+        "sheet_id": "S1",
+        "attributes": {
+          "package": "HDR-4"
+        },
+        "pins": [
+          {"number": "1", "name": "TXD0", "functions": ["uart_tx"], "net": "N_TXD0"},
+          {"number": "2", "name": "RXD0", "functions": ["uart_rx"], "net": "N_RXD0"},
+          {"number": "3", "name": "IO17", "functions": ["gpio"], "net": "N_IO17"},
+          {"number": "4", "name": "IO18", "functions": ["gpio"], "net": "N_IO18"}
+        ]
+      }
+    ],
+    "nets": [
+      {
+        "name": "N_VDD",
+        "endpoints": [
+          {"component": "U1", "pin": "1"}
+        ]
+      },
+      {
+        "name": "N_GND",
+        "endpoints": [
+          {"component": "U1", "pin": "2"}
+        ]
+      },
+      {
+        "name": "N_TXD0",
+        "endpoints": [
+          {"component": "U1", "pin": "3"},
+          {"component": "J1", "pin": "1"}
+        ]
+      },
+      {
+        "name": "N_RXD0",
+        "endpoints": [
+          {"component": "U1", "pin": "4"},
+          {"component": "J1", "pin": "2"}
+        ]
+      },
+      {
+        "name": "N_IO17",
+        "endpoints": [
+          {"component": "U1", "pin": "5"},
+          {"component": "J1", "pin": "3"}
+        ]
+      },
+      {
+        "name": "N_IO18",
+        "endpoints": [
+          {"component": "U1", "pin": "6"},
+          {"component": "J1", "pin": "4"}
+        ]
+      }
+    ],
+    "frozen_inputs": {
+      "frozen": false,
+      "mpn_authority": {},
+      "note": "U1 完整型号、手册版本与引脚复用表均未冻结；CHK-PIN-FUNC 只能输出资料不足。"
+    }
+  }
+}

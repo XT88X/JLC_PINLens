@@ -1,4 +1,4 @@
-"""K1 规则包：CHK-MPN 与 CHK-UART-DIR（缺失资料分支）。"""
+"""K1 规则包：CHK-MPN、CHK-UART-DIR 与 CHK-PIN-FUNC（仅资料不足分支）。"""
 
 from ..contracts.rule import Rule, RuleOutcome
 from .engine import REGISTERED_RULES, RuleError, run_rules

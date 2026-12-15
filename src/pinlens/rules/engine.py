@@ -8,7 +8,7 @@ from typing import Callable
 from ..contracts.enums import CLASS
 from ..contracts.models import Project
 from ..contracts.rule import Rule, RuleOutcome, RuleRun, Verdict
-from . import mpn, uart_dir
+from . import mpn, pin_func, uart_dir
 
 
 class RuleError(RuntimeError):
@@ -20,6 +20,7 @@ Check = Callable[[Project], tuple[Verdict, ...]]
 REGISTERED_RULES: tuple[tuple[Rule, Check], ...] = (
     (mpn.RULE, mpn.check),
     (uart_dir.RULE, uart_dir.check),
+    (pin_func.RULE, pin_func.check),
 )
 
 

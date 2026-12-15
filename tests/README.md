@@ -1,6 +1,6 @@
 # 测试
 
-K1、K2 与 K4 已实现可运行测试，全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。
+K1、K2、K3 与 K4 已实现可运行测试，全部只使用 L2 合成夹具与命令级 fake，不读取 `private/`，不访问外网，不调用真实嘉立创 EDA 客户端；模型调用只使用 mock 或注入 provider。
 
 ## 运行方式
 
@@ -23,6 +23,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `test_rules_uart.py` | 对端引脚无功能定义 | `INSUFFICIENT`，不升级为冲突 |
 | `test_rules_uart.py` | 未连接、网络无对端 | `INSUFFICIENT`，命中 U1 / U3 |
 | `test_rules_uart.py` | 对端已声明收发方向 | 不产生结论（K1 不判定方向） |
+| `test_rules_pin_func.py` | 触发集合冻结、U1 四个 UART 相关引脚（TXD0 / RXD0 / IO17 / IO18） | 恰好 4 条 `INSUFFICIENT`，触发名集合固定 |
+| `test_rules_pin_func.py` | U1 范围外引脚、其他位号同名引脚 | 零触发，不产生结论 |
+| `test_rules_pin_func.py` | 手册未冻结 / 标记已冻结但分支未实现 | 分别为 P3 / P4，均为 `INSUFFICIENT`，不升级为冲突 |
+| `test_rules_pin_func.py` | 未连接触发引脚、大小写与空格、引脚无 UART 功能 | 证据与缺失资料符合触发集合约定 |
 | `test_report.py` | 报告结构 | 七节齐全且顺序固定，含证据表与资料不足清单 |
 | `test_report.py` | 重复渲染、空结论 | 输出逐字节一致；空报告明确说明未发现 |
 | `test_cli.py` | `--fail-on none` / `suspect` / `conflict` | 退出码 0 / 2 / 0，报告落盘 |
@@ -46,16 +50,18 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ## 尚未实现的目标用例
 
-与 [目标验收表](../docs/目标验收表.md) 对应、但 K1 尚未覆盖的场景：
+与 [目标验收表](../docs/目标验收表.md) 对应、但当前测试尚未覆盖的场景：
 
 | 编号 | 场景 | 缺失原因 |
 |---|---|---|
 | T1 | UART 直连且型号、手册、对端定义齐全 | 需要已冻结的手册与对端定义 |
 | T2 | UART 收发交叉 | 方向判定属于 K2 |
-| T4 | 非目标引脚触发 CHK-PIN-FUNC | 该规则未实现 |
 | T5 | L0 / L1 数据触发闸门拦截 | 仅有 schema 拒绝非 L2，证据闸门未实现 |
+
+CHK-PIN-FUNC 的触发集合与范围外零触发已由 `test_rules_pin_func.py` 覆盖；依赖手册的复用判定分支仍不在 v0.1 范围。
 
 ## 约定
 
 - 夹具为独立构造的 L2 合成样例，不来自任何真实工程。
+- `fixtures/synthetic-pin-func/snapshot.json` 为 CHK-PIN-FUNC 专用合成夹具，引脚名与引脚号均为合成值，不代表任何真实芯片的引脚定义或手册页码。
 - 不编写空测试或跳过测试充数；未实现的能力在 README 与目标验收表中标注为未完成。

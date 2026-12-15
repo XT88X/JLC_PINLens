@@ -16,6 +16,7 @@ class CHK(str, Enum):
 
     MPN = "CHK-MPN"
     UART_DIR = "CHK-UART-DIR"
+    PIN_FUNC = "CHK-PIN-FUNC"
 
 
 class CLASS(str, Enum):

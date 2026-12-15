@@ -7,6 +7,9 @@ from pathlib import Path
 import pytest
 
 FIXTURE_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "synthetic-min" / "snapshot.json"
+PIN_FUNC_FIXTURE_PATH = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "synthetic-pin-func" / "snapshot.json"
+)
 
 
 @pytest.fixture
@@ -17,3 +20,8 @@ def snapshot_path() -> Path:
 @pytest.fixture
 def payload() -> dict:
     return copy.deepcopy(json.loads(FIXTURE_PATH.read_text(encoding="utf-8")))
+
+
+@pytest.fixture
+def pin_func_payload() -> dict:
+    return copy.deepcopy(json.loads(PIN_FUNC_FIXTURE_PATH.read_text(encoding="utf-8")))

@@ -61,7 +61,7 @@ K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子�
 - **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）与 `CHK-UART-DIR`（缺失资料分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
 - **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
-- **测试**：164 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
+- **测试**：184 个 pytest 用例（183 passed + 1 xfailed，xfail 为 post-v0.1 的交叉判定标记）；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码，K5 20 个覆盖 UART 直连 / 交叉 / 缺对端夹具与期望文件守卫。
 
 ## K4 已实现：模型网关离线骨架
 
@@ -246,7 +246,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 bash scripts/reproduce.sh
 ```
 
-脚本只使用仓库内的 L2 合成夹具与标准库，不联网、不调用模型、不连接嘉立创 EDA 客户端；它以相对路径复算 `out/reproduce/reports/synthetic-min.md` 与 `synthetic-min.verdicts.json`，并与 `fixtures/synthetic-min/expected.json` 逐项对照结论、计数、退出码、报告七节与夹具哈希，不一致时返回非 0。未创建 venv 时可用 `PYTHON=python3 bash scripts/reproduce.sh`。
+脚本只使用仓库内的 L2 合成夹具与标准库，不联网、不调用模型、不连接嘉立创 EDA 客户端；它以相对路径复算 `out/reproduce/<fixture-id>/reports/` 下的报告与 `verdicts.json`，并与 `fixtures/synthetic-min/expected.json` 逐项对照结论、计数、退出码、报告七节与夹具哈希，不一致时返回非 0。覆盖 4 个夹具：`synthetic-min` 基线，以及 `fixtures/k5-uart` 的 direct（v0.1 门槛：零误报）、peer-undefined（v0.1 门槛：仅 `INSUFFICIENT`）、crossed（post-v0.1：只要求不误报）。未创建 venv 时可用 `PYTHON=python3 bash scripts/reproduce.sh`。
 
 ## CLI 与退出码
 
@@ -340,15 +340,17 @@ bash scripts/reproduce.sh
 | `tests/test_capture_version.py` | 版本闸、`doc api` 形态、基线记录/加载/比对、E-301 / E-302 |
 | `tests/test_capture_collect.py` | 接口解析、空数组、网表反推、归一化、L2 脱敏与泄漏自检、K1 契约 |
 | `tests/test_capture_cli.py` | `doctor` / `capture` 成功与失败、`--dry-run`、退出码 5/6/7/8、输出物 |
+| `tests/test_k5_uart_fixtures.py` | UART 直连零误报、缺对端仅 `INSUFFICIENT`、交叉 xfail（post-v0.1）、夹具契约与可重放 |
+| `tests/test_k5_expected.py` | `expected.json` 覆盖三个 K5 夹具、期望结论与当前规则一致、v0.1 门槛守卫 |
 
-测试只使用 L2 合成夹具与命令级 fake（`tests/fake_lceda.py`），不调用真实客户端、不读取真实工程、不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未实现，见 [tests/README.md](tests/README.md)。
+测试只使用 L2 合成夹具与命令级 fake（`tests/fake_lceda.py`），不调用真实客户端、不读取真实工程、不访问外网。与 [目标验收表](docs/目标验收表.md) 中 T1、T2、T4、T5 对应的场景尚未完成，见 [tests/README.md](tests/README.md)。
 
 ## 尚未实现
 
 - 在真实工程上验证 K2 采集：接口调用参数、`doc api` 返回结构与 `session list` 字段需用户在本机核对；仓库内没有真实基线。
 - 连接提取与 G-A / G-B / G-C 三道证据闸门。
 - CHK-PIN-FUNC（U1 四个 UART 相关引脚）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
-- UART 直连 / 交叉的方向判定。
+- UART 交叉 / 反接的方向判定（post-v0.1，K5-DEF-001）；v0.1 只验证直连零误报与缺对端 `INSUFFICIENT`。
 - 接入真实厂商并产出可复现运行记录：K4 只提供离线骨架与 mock / degraded / blocked 记录，真实记录需用户本地使用自己的 Key 生成。
 - pre-commit 脱敏拦截与双人复核自动化。
 
@@ -364,6 +366,7 @@ bash scripts/reproduce.sh
 ├── .gitignore
 ├── docs/
 │   ├── 目标验收表.md
+│   ├── K5-测试计划.md                # UART 三类夹具、v0.1 门槛与 K5-DEF-001
 │   ├── 架构与边界.md
 │   ├── 审查缺陷类型目录.md
 │   ├── 模型网关与运行记录.md
@@ -372,9 +375,13 @@ bash scripts/reproduce.sh
 ├── scripts/
 │   └── reproduce.sh                  # K5 可复现脚本：复算并对照期望结论
 ├── fixtures/
-│   └── synthetic-min/
-│       ├── snapshot.json             # L2 合成快照
-│       └── expected.json             # 合成夹具的期望结论（黄金快照）
+│   ├── synthetic-min/
+│   │   ├── snapshot.json             # L2 合成快照
+│   │   └── expected.json             # 基线 + K5 UART 三个夹具的期望结论
+│   └── k5-uart/                      # 由 synthetic-min 派生的三个 L2 UART 夹具
+│       ├── uart-direct.json          # 直连：v0.1 零误报门槛
+│       ├── uart-crossed.json         # 交叉：post-v0.1（K5-DEF-001）
+│       └── uart-peer-undefined.json  # 缺对端：v0.1 仅 INSUFFICIENT
 ├── baselines/
 │   └── api/                          # API 基线，仅用户本机生成，仓库内为空
 ├── src/pinlens/

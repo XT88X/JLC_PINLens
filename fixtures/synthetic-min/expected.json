@@ -6,7 +6,7 @@
   "fixture_sha256": "c1801c550419740aec327031d932c73e74bdfa025023895f996405aa324bc371",
   "input_digest": "sha256:31be9fdc12ffe16e7282eed1a7fe867fa806ff82c3a531284f73d6d9cf9f1d04",
   "rule_pack": "rules-0.1.0",
-  "note": "本文件只描述 fixtures/synthetic-min 合成快照的期望结论；U1 / J1 / N_* 均为独立构造的通用占位对象，不含真实工程、公司、型号或位号数据。",
+  "note": "K5 黄金期望文件：基线为 fixtures/synthetic-min 合成快照，并覆盖由其派生的 fixtures/k5-uart 三个 UART 夹具（direct / crossed / peer-undefined）。全部为独立构造的通用占位对象（U1 / J1 / N_*），不含真实工程、公司、型号或位号数据。",
   "expected_counts": {
     "CONFLICT": 0,
     "SUSPECT": 1,
@@ -71,6 +71,204 @@
       "missing": [
         "对端 J1.1 的引脚功能定义",
         "手册 UART 复用表（已冻结）"
+      ]
+    }
+  ],
+  "k5_uart_gate": {
+    "v0_1": [
+      "direct：资料齐全时零误报，0 条结论，任何 --fail-on 阈值均返回 0",
+      "peer-undefined：对端定义缺失时只输出 2 条 INSUFFICIENT（U1.3、U1.4），不得升级为 CONFLICT 或 SUSPECT"
+    ],
+    "post_v0_1": [
+      "crossed：资料齐全但两端同向，post-v0.1 期望 U1.3、U1.4 各 1 条 CONFLICT；v0.1 不实现方向判定，当前门槛只要求该夹具不产生 CONFLICT / SUSPECT 误报（跟踪项 K5-DEF-001）"
+    ],
+    "note": "v0.1 门槛只包含 direct 与 peer-undefined；crossed 不参与 v0.1 验收，规则实现后需同步更新本文件、xfail 标记与目标验收表。"
+  },
+  "k5_uart_cases": [
+    {
+      "scenario": "direct",
+      "fixture_id": "k5-uart-direct",
+      "fixture_path": "fixtures/k5-uart/uart-direct.json",
+      "fixture_level": "L2",
+      "fixture_sha256": "25c3ca823d628364980d786954c89fae0591bef5d9d70236ce6d712136d8263a",
+      "input_digest": "sha256:6abaa2bdb7e66678ec647c3b0180d3a0ebca5e59f0caf5d17b79e5d60bcb37d8",
+      "schema_version": "1.0",
+      "rule_pack": "rules-0.1.0",
+      "gate": "v0.1",
+      "gate_note": "直连零误报：资料齐全时不产生任何结论，任何 --fail-on 阈值均返回 0",
+      "expected_counts": {
+        "CONFLICT": 0,
+        "SUSPECT": 0,
+        "INSUFFICIENT": 0
+      },
+      "expected_exit_codes": {
+        "none": 0,
+        "insufficient": 0,
+        "suspect": 0,
+        "conflict": 0
+      },
+      "expected_rule_runs": [
+        {
+          "rule_id": "CHK-MPN",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 0
+        },
+        {
+          "rule_id": "CHK-UART-DIR",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 0
+        }
+      ],
+      "expected_report_sections": [
+        "## 1. 任务与范围",
+        "## 2. 结论摘要",
+        "## 3. 明确冲突",
+        "## 4. 可疑连接",
+        "## 5. 资料不足",
+        "## 6. 待确认问题",
+        "## 7. 执行环境与边界"
+      ],
+      "expected_verdicts": []
+    },
+    {
+      "scenario": "crossed",
+      "fixture_id": "k5-uart-crossed",
+      "fixture_path": "fixtures/k5-uart/uart-crossed.json",
+      "fixture_level": "L2",
+      "fixture_sha256": "fcd93dcbb33bcb45c5e53fe9e3f0de030388af4a85949be2cd81dace71b98930",
+      "input_digest": "sha256:d6e36fa971057e1707d77be1542536b804afb51e5c824d52654df17de022b855",
+      "schema_version": "1.0",
+      "rule_pack": "rules-0.1.0",
+      "gate": "post-v0.1",
+      "gate_note": "v0.1 只要求不误报（0 条结论）；2 条 CONFLICT 的期望属于 post-v0.1（K5-DEF-001）",
+      "expected_counts": {
+        "CONFLICT": 0,
+        "SUSPECT": 0,
+        "INSUFFICIENT": 0
+      },
+      "expected_exit_codes": {
+        "none": 0,
+        "insufficient": 0,
+        "suspect": 0,
+        "conflict": 0
+      },
+      "expected_rule_runs": [
+        {
+          "rule_id": "CHK-MPN",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 0
+        },
+        {
+          "rule_id": "CHK-UART-DIR",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 0
+        }
+      ],
+      "expected_report_sections": [
+        "## 1. 任务与范围",
+        "## 2. 结论摘要",
+        "## 3. 明确冲突",
+        "## 4. 可疑连接",
+        "## 5. 资料不足",
+        "## 6. 待确认问题",
+        "## 7. 执行环境与边界"
+      ],
+      "expected_verdicts": [],
+      "post_v0_1_expected": {
+        "counts": {
+          "CONFLICT": 2,
+          "SUSPECT": 0,
+          "INSUFFICIENT": 0
+        },
+        "subjects": [
+          "U1.3",
+          "U1.4"
+        ],
+        "note": "CHK-UART-DIR 方向判定（K3 全量规则）实现后，本期望与 tests/test_k5_uart_fixtures.py 的 strict xfail 同步更新。"
+      }
+    },
+    {
+      "scenario": "peer-undefined",
+      "fixture_id": "k5-uart-peer-undefined",
+      "fixture_path": "fixtures/k5-uart/uart-peer-undefined.json",
+      "fixture_level": "L2",
+      "fixture_sha256": "d409375fe2507a18c24570a59b7066339544dfc3e284abf4e137b0795c5fdc96",
+      "input_digest": "sha256:6d2279a024f8c29240d8373d75f0ba23e38e8d6599a068c199a8f37b898c16d7",
+      "schema_version": "1.0",
+      "rule_pack": "rules-0.1.0",
+      "gate": "v0.1",
+      "gate_note": "资料不足：只输出 2 条 INSUFFICIENT，不得升级为 CONFLICT 或 SUSPECT",
+      "expected_counts": {
+        "CONFLICT": 0,
+        "SUSPECT": 0,
+        "INSUFFICIENT": 2
+      },
+      "expected_exit_codes": {
+        "none": 0,
+        "insufficient": 3,
+        "suspect": 0,
+        "conflict": 0
+      },
+      "expected_rule_runs": [
+        {
+          "rule_id": "CHK-MPN",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 0
+        },
+        {
+          "rule_id": "CHK-UART-DIR",
+          "version": "0.1.0",
+          "enabled": true,
+          "verdict_count": 2
+        }
+      ],
+      "expected_report_sections": [
+        "## 1. 任务与范围",
+        "## 2. 结论摘要",
+        "## 3. 明确冲突",
+        "## 4. 可疑连接",
+        "## 5. 资料不足",
+        "## 6. 待确认问题",
+        "## 7. 执行环境与边界"
+      ],
+      "expected_verdicts": [
+        {
+          "verdict_id": "F-0001",
+          "rule_id": "CHK-UART-DIR",
+          "class": "INSUFFICIENT",
+          "subject": "U1.3",
+          "summary": "器件 U1 的 UART 引脚 3 经由网络 N_LINK_A 连接到对端，但对端收发方向资料不完整，无法判定连接是否正确。",
+          "decision": "U4/U5 对端方向资料缺失",
+          "evidence_kinds": [
+            "pin",
+            "net"
+          ],
+          "missing": [
+            "对端 J1.1 的引脚功能定义",
+            "手册 UART 复用表（已冻结）"
+          ]
+        },
+        {
+          "verdict_id": "F-0002",
+          "rule_id": "CHK-UART-DIR",
+          "class": "INSUFFICIENT",
+          "subject": "U1.4",
+          "summary": "器件 U1 的 UART 引脚 4 经由网络 N_LINK_B 连接到对端，但对端收发方向资料不完整，无法判定连接是否正确。",
+          "decision": "U4/U5 对端方向资料缺失",
+          "evidence_kinds": [
+            "pin",
+            "net"
+          ],
+          "missing": [
+            "对端 J1.2 的引脚功能定义",
+            "手册 UART 复用表（已冻结）"
+          ]
+        }
       ]
     }
   ]

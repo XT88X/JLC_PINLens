@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "fixture": {
+    "id": "k5-uart-crossed",
+    "level": "L2",
+    "note": "K5 UART 交叉（反接）夹具。来源：由 uart-direct.json 派生，网络与器件不变，仅交换 J1 两个引脚的功能定义，使 U1.TX 对 J1.TX、U1.RX 对 J1.RX。预期结论：异常（2 条明确冲突：U1.3 与 U1.4；post-v0.1，非 v0.1 验收门槛）。对应用例：K5-UART-05、K5-UART-06。frozen=true 仅表示夹具自身的合成基线，不代表任何真实手册、器件或工程资料。"
+  },
+  "project": {
+    "id": "PRJ-SYNTH-K5-02",
+    "name": "合成 UART 交叉夹具",
+    "sheets": [
+      {
+        "id": "S1",
+        "name": "主图页",
+        "index": 1,
+        "component_refs": ["U1", "J1"]
+      }
+    ],
+    "components": [
+      {
+        "ref": "U1",
+        "kind": "ic",
+        "sheet_id": "S1",
+        "attributes": {
+          "mpn": "SYNTH-8P-A",
+          "mpn_mounted": "SYNTH-8P-A",
+          "package": "DIP-8"
+        },
+        "pins": [
+          {"number": "1", "name": "VDD", "functions": ["power"], "net": "N_VDD"},
+          {"number": "2", "name": "GND", "functions": ["ground"], "net": "N_GND"},
+          {"number": "3", "name": "TX", "functions": ["uart_tx"], "net": "N_LINK_A"},
+          {"number": "4", "name": "RX", "functions": ["uart_rx"], "net": "N_LINK_B"},
+          {"number": "5", "name": "IO1", "functions": ["gpio"], "net": null},
+          {"number": "6", "name": "IO2", "functions": ["gpio"], "net": null},
+          {"number": "7", "name": "IO3", "functions": ["gpio"], "net": null},
+          {"number": "8", "name": "NRST", "functions": ["reset"], "net": null}
+        ]
+      },
+      {
+        "ref": "J1",
+        "kind": "connector",
+        "sheet_id": "S1",
+        "attributes": {
+          "package": "HDR-4"
+        },
+        "pins": [
+          {"number": "1", "name": "P1", "functions": ["uart_tx"], "net": "N_LINK_A"},
+          {"number": "2", "name": "P2", "functions": ["uart_rx"], "net": "N_LINK_B"},
+          {"number": "3", "name": "P3", "functions": ["ground"], "net": "N_GND"},
+          {"number": "4", "name": "P4", "functions": ["power"], "net": "N_VDD"}
+        ]
+      }
+    ],
+    "nets": [
+      {
+        "name": "N_VDD",
+        "endpoints": [
+          {"component": "U1", "pin": "1"},
+          {"component": "J1", "pin": "4"}
+        ]
+      },
+      {
+        "name": "N_GND",
+        "endpoints": [
+          {"component": "U1", "pin": "2"},
+          {"component": "J1", "pin": "3"}
+        ]
+      },
+      {
+        "name": "N_LINK_A",
+        "endpoints": [
+          {"component": "U1", "pin": "3"},
+          {"component": "J1", "pin": "1"}
+        ]
+      },
+      {
+        "name": "N_LINK_B",
+        "endpoints": [
+          {"component": "U1", "pin": "4"},
+          {"component": "J1", "pin": "2"}
+        ]
+      }
+    ],
+    "frozen_inputs": {
+      "frozen": true,
+      "mpn_authority": {},
+      "note": "K5 合成基线：UART 对端方向定义为夹具内合成定义并视为已冻结；不代表任何真实器件手册或工程资料。"
+    }
+  }
+}

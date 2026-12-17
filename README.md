@@ -58,10 +58,10 @@ K1 实现了上图中的 `contracts`、`rules`、`report`、`cli` 的离线子�
 - **数据契约**：`Project / Sheet / Component / Pin / Net / Rule / Verdict / Report`，含 `CHK`、`CLASS`、`EXIT_CODE` 枚举与 `schema_version`；每个对象携带 `Provenance` 与 `Completeness`。
 - **快照校验**：只接受 `schema_version=1.0`、`level=L2` 的 JSON 快照；缺字段、重复位号、悬空端点、引脚与网络不一致都会被拒绝。
 - **合成快照**：`fixtures/synthetic-min/snapshot.json`，自造通用 8 脚芯片与 4 脚接口，不含真实型号、公司或工程数据；内含一条型号属性不一致与一条 UART 资料不足链路。
-- **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）、`CHK-UART-DIR`（缺失资料分支）与 `CHK-PIN-FUNC`（U1 四个 UART 相关引脚的触发集合与资料不足分支）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
+- **规则引擎**：`CHK-MPN`（型号缺失 / 属性不一致 / 与冻结清单不一致）、`CHK-UART-DIR`（缺失资料分支）与 `CHK-PIN-FUNC`（U1 四个 UART 相关引脚，v0.1 只做触发集 + 资料不足，不做复用判定）。决策表显式覆盖输入缺失；没有已冻结出处时引擎拒绝输出「明确冲突」。
 - **报告**：中文 Markdown 七节（任务与范围、结论摘要、明确冲突、可疑连接、资料不足、待确认问题、执行环境与边界），含证据表与资料不足清单，模板生成、可重放。
 - **CLI**：`pinlens review --snapshot <PATH> [--fail-on ...] [--out-dir ...]`，同时输出供 `explain` 使用的 `verdicts.json`。
-- **测试**：164 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
+- **测试**：175 个 pytest 用例全部通过；其中 K1 36 个覆盖 SUSPECT、INSUFFICIENT、CONFLICT 门槛、schema 校验、报告七节与退出码，K3 11 个覆盖 CHK-PIN-FUNC 触发集、范围外零触发与资料不足路径，K4 33 个覆盖三闸、mock / degraded / blocked 与 `--no-model` 对照，K2 95 个覆盖信封双层校验、只读守卫、版本闸（session title 解析 / UNKNOWN_FLAG）、API 基线、采集归一化、脱敏与 `doctor` / `capture` 退出码。
 
 ## K4 已实现：模型网关离线骨架
 
@@ -307,7 +307,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | CHK-MPN | 缺型号 → 资料不足；缺比对基准 → 资料不足；属性不一致且无冻结清单 → 可疑连接；与已冻结清单不一致 → 明确冲突 | 真实贴装清单与手册比对 |
 | CHK-UART-DIR | 未连接、无对端、对端引脚功能缺失、对端未声明收发方向 → 资料不足 | 直连 / 交叉方向判定（需冻结对端定义与手册复用表） |
 
-`CHK-PIN-FUNC`（K3，范围受限）：U1 的 TXD0 / RXD0 / IO17 / IO18 命中触发集合 → 资料不足；范围外零触发；依赖手册的复用功能与外围连接判定未实现，不输出明确冲突 / 可疑连接。
+`CHK-PIN-FUNC`（K3，范围受限）：v0.1 只做 U1 的 TXD0 / RXD0 / IO17 / IO18 触发集 + 资料不足，不做复用判定；范围外零触发，不输出明确冲突 / 可疑连接。
 
 约束：`CHK-UART-DIR` 与 `CHK-PIN-FUNC` 只声明 `INSUFFICIENT`；`CHK-MPN` 输出 `CONFLICT` 时必须有 `frozen=True` 的证据，否则引擎抛出规则契约错误。合成夹具中的属性一律不具权威性，因此不会产生「明确冲突」。
 
@@ -322,6 +322,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `tests/test_contracts.py` | schema 校验、provenance / completeness、L0/L1 拒绝 |
 | `tests/test_rules_mpn.py` | SUSPECT、INSUFFICIENT、CONFLICT 需冻结出处 |
 | `tests/test_rules_uart.py` | 对端定义缺失、无对端、未连接、方向判定不外报 |
+| `tests/test_rules_pin_func.py` | 触发集、范围外零触发、P3 / P4 资料不足 |
 | `tests/test_report.py` | 七节顺序、证据表、资料不足清单、可重放 |
 | `tests/test_cli.py` | 报告落盘、fail-on 与退出码、输入错误 |
 | `tests/test_model_payload.py` | C1 白名单：合法字段通过，额外字段、未知等级、重复编号被拒 |
@@ -341,7 +342,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 - 在真实工程上验证 K2 采集：接口调用参数、`doc api` 返回结构与 `session list` 字段需用户在本机核对；仓库内没有真实基线。
 - 连接提取与 G-A / G-B / G-C 三道证据闸门。
-- CHK-PIN-FUNC 的手册复用判定分支（v0.1 已实现 U1 的 TXD0 / RXD0 / IO17 / IO18 触发集合与资料不足路径）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
+- CHK-PIN-FUNC 的复用判定（v0.1 只做触发集 + 资料不足，不做复用判定）、CHK-CAN、CHK-PWR、CHK-RESET、CHK-NC。
 - UART 直连 / 交叉的方向判定。
 - 接入真实厂商并产出可复现运行记录：K4 只提供离线骨架与 mock / degraded / blocked 记录，真实记录需用户本地使用自己的 Key 生成。
 - pre-commit 脱敏拦截与双人复核自动化。
@@ -369,7 +370,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 │   └── api/                          # API 基线，仅用户本机生成，仓库内为空
 ├── src/pinlens/
 │   ├── contracts/                    # 数据模型、枚举、schema 校验
-│   ├── rules/                        # CHK-MPN、CHK-UART-DIR 与引擎
+│   ├── rules/                        # CHK-MPN、CHK-UART-DIR、CHK-PIN-FUNC 与引擎
 │   ├── report/                       # 七节中文 Markdown 模板
 │   ├── model/                        # K4 网关、C1/C2/C3、mock 与兼容 provider
 │   ├── capture/                      # K2 只读采集：客户端、信封、守卫、版本、采集、归一化、脱敏

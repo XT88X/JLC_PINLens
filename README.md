@@ -366,6 +366,7 @@ bash scripts/reproduce.sh
 ├── .gitignore
 ├── docs/
 │   ├── 目标验收表.md
+│   ├── G10-S4-L2扫描记录.md          # 4 个 L2 夹具脱敏扫描归档
 │   ├── K5-测试计划.md                # UART 三类夹具、v0.1 门槛与 K5-DEF-001
 │   ├── 架构与边界.md
 │   ├── 审查缺陷类型目录.md

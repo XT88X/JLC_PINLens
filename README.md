@@ -357,10 +357,12 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ├── docs/
 │   ├── 目标验收表.md
 │   ├── 架构与边界.md
+│   ├── 团队与角色基线.md
 │   ├── 审查缺陷类型目录.md
 │   ├── 模型网关与运行记录.md
 │   ├── 脱敏与合规.md
-│   └── 演示视频脚本.md
+│   ├── 演示视频脚本.md
+│   └── 版本记录.md
 ├── fixtures/
 │   └── synthetic-min/snapshot.json   # L2 合成快照
 ├── baselines/
